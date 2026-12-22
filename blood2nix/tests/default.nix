@@ -6,9 +6,10 @@ let
 
   # Runs the program and keeps its output, so that a check fails when the program does.
   run =
-    drv: args:
-    pkgs.runCommand "${drv.pname}-run" { } ''
-      ${lib.getExe drv} ${args} 2>&1 | tee $out
+    drv:
+    pkgs.runCommand "${drv.pname}-run" { passthru = { inherit (drv) pkgCache; }; } ''
+      ${lib.getExe drv} > $out 2>&1
+      cat $out
     '';
 
   lockReader = import ../lock.nix { inherit lib; };
@@ -65,7 +66,7 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
       src = ./native;
       entry = "app.main";
       buildInputs = [ pkgs.zlib ];
-    }) "";
+    });
 
     # csv and http from package.lock; `other` also needs the workspace's grants.
     external-csv = run (external "app") "";
@@ -76,7 +77,7 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
       pname = "git-dep";
       version = "0";
       src = ./git-dep;
-    }) "";
+    });
 
     # Blood hashes each tree again and refuses the changed one.
     tampered-tree =
