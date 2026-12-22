@@ -69,7 +69,7 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
     });
 
     # csv and http from package.lock; `other` also needs the workspace's grants.
-    external-csv = run (external "app") "";
+    external-csv = run (external "app");
     external-http = external "other";
 
     # casket comes from its own repository, with `.Git` in package.blood.
@@ -108,6 +108,21 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
       assert !canRead ''Lock { deps: [LockedDep { name: "a", rev: "main", ${pin}, extra: true }] }'';
       assert !canRead ''Lock { deps: [LockedDep { name: "a", ${pin} }] }'';
       assert !canRead "Lock { schema_version: 2, deps: [] }";
+      pkgs.emptyFile;
+
+    # A `.Blood` package locked to another Blood commit stops the evaluation.
+    other-blood-commit =
+      let
+        stale = buildBloodPackage {
+          pname = "stale";
+          version = "0";
+          src = ./hello;
+          lockFile = builtins.toFile "package.lock" ''
+            Lock { deps: [LockedDep { name: "csv", url: "https://github.com/anomalyco/blood.git", commit: "${lib.strings.replicate 40 "1"}", path: "pkg/csv", ${pin} }] }
+          '';
+        };
+      in
+      assert !(builtins.tryEval stale.drvPath).success;
       pkgs.emptyFile;
   }
   // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
