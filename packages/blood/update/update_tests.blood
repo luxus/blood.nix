@@ -1,0 +1,16 @@
+namespace update
+
+test "sum_for finds the archive and converts it to SRI" {
+    let sums = "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  blood-0.0.19-linux-x86_64.tar.gz\n4378e135424bba221aeac40d91e0ccf9600139b6e22b53f3bd87c2f4b0c1238e  UPGRADE.md\n"
+    let hash = update.sri(update.sum_for(sums, "blood-0.0.19-linux-x86_64.tar.gz")?)?
+    assert hash == "sha256-HtnBoi8mpd4EkBoM0qxOXchvx03BFRIx0wzAH4ihucg="
+}
+
+test "sum_for fails on a missing archive" {
+    let missing = try { update.sum_for("abc  other.tar.gz\n", "blood.tar.gz")?; false } catch { update.Failed { .. } => true }
+    assert missing
+}
+
+test "tag_of reads the release tag" {
+    assert update.tag_of("{\"id\": 1, \"tag_name\": \"v0.0.19\"}")? == "v0.0.19"
+}

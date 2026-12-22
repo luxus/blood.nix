@@ -1,0 +1,99 @@
+namespace update
+
+/// A step that could not finish, with the reason to print.
+pub struct Failed { why: str }
+
+/// `blood-update HASHES_JSON SYSTEM=ARCHIVE...`: write the latest Blood release to HASHES_JSON.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON SYSTEM=ARCHIVE...")
+        return 2
+    }
+    try {
+        let tag = update.tag_of(update.fetch("https://api.github.com/repos/anomalyco/blood/releases/latest", "application/vnd.github+json")?)?
+        let rev = update.fetch("https://api.github.com/repos/anomalyco/blood/commits/$tag", "application/vnd.github.sha")?.trim()
+        let sums = update.fetch("https://github.com/anomalyco/blood/releases/download/$tag/SHA256SUMS.txt", "*/*")?
+        let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
+        let hashes: Vec<(str, str)> = []
+        for pair in args[1..] {
+            let at = pair.find("=") catch { NotFound => fail Failed { why: "expected SYSTEM=ARCHIVE, got $pair" } }
+            let file = "blood-$version-${pair[at + 1..]}.tar.gz"
+            hashes.push((pair[..at].clone(), update.sri(update.sum_for(sums, file)?)?))
+        }
+        let source = update.source_hash(rev)?
+        std.sys.write_text(args[0], update.render(version, rev, source, hashes))?
+        std.sys.Stdio.eprintln("blood-update: ${args[0]} is at $tag ($rev)")
+        0
+    } catch {
+        Failed { why } => {
+            std.sys.Stdio.eprintln("blood-update: $why")
+            1
+        }
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("blood-update: $path: ${kind.message()}")
+            1
+        }
+    }
+}
+
+/// Runs `program` with `args` and returns its standard output.
+fn run(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Failed } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Failed { why: "cannot run $program: ${kind.message()}" }
+        std.sys.Nonzero { output } => fail Failed { why: "$program ${std.text.join(args, " ")} failed: ${output.stderr.trim()}" }
+    }
+    out.stdout
+}
+
+/// The body of `url`, fetched with curl.
+fn fetch(url: str, accept: str) -> str needs { std.sys.Process } fails { Failed } {
+    update.run("curl", ["-fsSL", "-H", "Accept: $accept", url.clone()])?
+}
+
+/// The `tag_name` of a GitHub release.
+pub fn tag_of(release: str) -> str fails { Failed } {
+    std.json.Cursor.new(release).field("tag_name")?.as_str()? catch {
+        std.json.Bad { .. } => fail Failed { why: "no tag_name in the latest release" }
+    }
+}
+
+/// The hex SHA-256 that a SHA256SUMS.txt lists for `file`.
+pub fn sum_for(sums: str, file: str) -> str fails { Failed } {
+    for line in sums.lines() {
+        if line.ends_with("  $file") { return line[..line.len() - file.len() - 2].clone() }
+    }
+    fail Failed { why: "SHA256SUMS.txt lists no $file" }
+}
+
+/// A hex SHA-256 as an SRI hash, the form Nix takes.
+pub fn sri(hex: str) -> str fails { Failed } {
+    let bytes = std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => fail Failed { why: "not a hex digest: $hex" } }
+    "sha256-${std.enc.base64_str(bytes, std.enc.Base64.Standard)}"
+}
+
+/// The Nix hash of the source tree at `rev`, as fetchFromGitHub checks it.
+fn source_hash(rev: str) -> str needs { std.sys.Process } fails { Failed } {
+    let out = update.run("nix", ["--extra-experimental-features", "nix-command flakes", "flake", "prefetch", "--json", "github:anomalyco/blood/$rev"])?
+    std.json.Cursor.new(out).field("hash")?.as_str()? catch {
+        std.json.Bad { .. } => fail Failed { why: "nix flake prefetch printed no hash" }
+    }
+}
+
+/// The text of hashes.json.
+pub fn render(version: str, rev: str, source: str, hashes: Vec<(str, str)>) -> str {
+    let out = "{\n  \"version\": \"$version\",\n  \"rev\": \"$rev\",\n  \"source\": \"$source\",\n  \"hashes\": {\n"
+    for i in 0..hashes.len() {
+        let (system, hash) = hashes[i]
+        let sep = if i + 1 < hashes.len() { "," } else { "" }
+        out.push("    \"$system\": \"$hash\"$sep\n")
+    }
+    out.push("  }\n}\n")
+    out
+}
