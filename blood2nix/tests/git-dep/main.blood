@@ -1,0 +1,12 @@
+namespace gitdep
+
+/// A value from casket, a package in another repository.
+pub fn argument() -> str { std.json.encode(casket.path("work", "/bin", "--out=")) }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${argument()}\n")?
+}
+
+test "casket's path" {
+    assert argument().contains("\"root\":\"work\"")
+}

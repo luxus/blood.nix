@@ -24,11 +24,18 @@ let
       checkGap =
         gap:
         match "[ \t\r\n]*" gap != null
-        || throw "${file}: unexpected text ${builtins.toJSON (substring 0 40 (lib.trim gap))}${
-          lib.optionalString (lib.hasPrefix "\"" (lib.trim gap)) " (a string with a single `$`?)"
-        }";
+        || throw "${file}: unexpected text ${
+          builtins.toJSON (substring 0 40 (lib.trim gap))
+        }${lib.optionalString (lib.hasPrefix "\"" (lib.trim gap)) " (a string with a single `$`?)"}";
     in
-    lib.concatMap (p: if isList p then [ (head p) ] else assert checkGap p; [ ]) (split tokenPattern text);
+    lib.concatMap (
+      p:
+      if isList p then
+        [ (head p) ]
+      else
+        assert checkGap p;
+        [ ]
+    ) (split tokenPattern text);
 
   unescape =
     file: quoted:
@@ -58,8 +65,7 @@ let
       tokens = filter (t: substring 0 2 t != "//") (tokenize file text);
       count = length tokens;
       at = i: if i < count then elemAt tokens i else throw "${file}: unexpected end of file";
-      expect =
-        i: t: if at i == t then i + 1 else throw "${file}: expected `${t}`, found `${at i}`";
+      expect = i: t: if at i == t then i + 1 else throw "${file}: expected `${t}`, found `${at i}`";
       isName = t: match "[A-Za-z_][A-Za-z0-9_]*" t != null;
 
       value =
@@ -134,7 +140,10 @@ let
 
       root = value 0;
     in
-    if root.next != count then throw "${file}: unexpected `${at root.next}` after the lock" else root.value;
+    if root.next != count then
+      throw "${file}: unexpected `${at root.next}` after the lock"
+    else
+      root.value;
 
   # The fields of each record and the type of each field, as in lock.blood.
   types = {

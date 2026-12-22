@@ -87,7 +87,6 @@ let
       entry ? null,
       # package.lock, when it cannot be read from `src` at evaluation time.
       lockFile ? null,
-      buildInputs ? [ ],
       doCheck ? true,
       meta ? { },
       ...
@@ -113,7 +112,6 @@ let
       // {
         inherit doCheck;
         nativeBuildInputs = [ blood ] ++ args.nativeBuildInputs or [ ];
-        inherit buildInputs;
         env = lib.optionalAttrs (pkgCache != null) { BLOOD_PKG_CACHE = pkgCache; } // args.env or { };
 
         configurePhase = ''

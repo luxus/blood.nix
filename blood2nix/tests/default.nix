@@ -43,73 +43,84 @@ let
       entry = "${entry}.main";
     };
 in
-{
-  hello = buildBloodPackage {
-    pname = "hello";
-    version = "0";
-    src = ./hello;
-  };
-
-  workspace = buildBloodPackage {
-    pname = "app";
-    version = "0";
-    src = ./workspace;
-    entry = "app.main";
-  };
-
-  # C sources, an include directory, zlib, and on macOS a framework.
-  native = run (buildBloodPackage {
-    pname = "app";
-    version = "0";
-    src = ./native;
-    entry = "app.main";
-    buildInputs = [ pkgs.zlib ];
-  }) "";
-
-  # csv and http from package.lock; `other` also needs the workspace's grants.
-  external-csv = run (external "app") "";
-  external-http = external "other";
-
-  # Blood hashes each tree again and refuses the changed one.
-  tampered-tree =
-    (buildTampered {
-      pname = "tampered-tree";
+lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
+  {
+    hello = buildBloodPackage {
+      pname = "hello";
       version = "0";
-      src = ./external;
-      doCheck = false;
-    }).overrideAttrs
-      {
-        buildPhase = ''
-          if blood build app.main -o "$TMPDIR/program" 2> err; then
-            echo "Blood accepted a changed package tree" >&2
-            exit 1
-          fi
-          cat err
-          grep -F "hash mismatch" err
-        '';
-        installPhase = "touch $out";
-      };
+      src = ./hello;
+    };
 
-  lock-reader =
-    assert canRead "Lock { deps: [] } // a comment";
-    assert canRead ''Lock { deps: [LockedDep { name: "a", url: "https://x/$$\"\\", rev: "main", ${pin} }] }'';
-    assert !canRead ''Lock { deps: [LockedDep { name: "a", url: "https://x/$", rev: "main", ${pin} }] }'';
-    assert !canRead ''Lock { deps: [LockedDep { name: "a", rev: "main", ${pin}, extra: true }] }'';
-    assert !canRead ''Lock { deps: [LockedDep { name: "a", ${pin} }] }'';
-    assert !canRead "Lock { schema_version: 2, deps: [] }";
-    pkgs.emptyFile;
-}
-// lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-  # The window demo of Blood's `ui` package: Objective-C, Metal, and members from Blood's source.
-  ui = buildBloodPackage {
-    pname = "ui-smoke";
-    version = "0";
-    src = pkgs.runCommand "ui-smoke-src" { } ''
-      mkdir -p $out/pkg
-      cp -R ${blood-src}/pkg/{abi,diff,verify,ui} $out/pkg/
-      cp ${./ui-workspace.blood} $out/workspace.blood
-    '';
-    entry = "ui.smoke.main";
-    doCheck = false;
-  };
-}
+    workspace = buildBloodPackage {
+      pname = "app";
+      version = "0";
+      src = ./workspace;
+      entry = "app.main";
+    };
+
+    # C sources, an include directory, zlib, and on macOS a framework.
+    native = run (buildBloodPackage {
+      pname = "app";
+      version = "0";
+      src = ./native;
+      entry = "app.main";
+      buildInputs = [ pkgs.zlib ];
+    }) "";
+
+    # csv and http from package.lock; `other` also needs the workspace's grants.
+    external-csv = run (external "app") "";
+    external-http = external "other";
+
+    # casket comes from its own repository, with `.Git` in package.blood.
+    git-dep = run (buildBloodPackage {
+      pname = "git-dep";
+      version = "0";
+      src = ./git-dep;
+    }) "";
+
+    # Blood hashes each tree again and refuses the changed one.
+    tampered-tree =
+      (buildTampered {
+        pname = "tampered-tree";
+        version = "0";
+        src = ./external;
+        doCheck = false;
+      }).overrideAttrs
+        {
+          buildPhase = ''
+            if blood build app.main -o "$TMPDIR/program" 2> err; then
+              echo "Blood accepted a changed package tree" >&2
+              exit 1
+            fi
+            cat err
+            grep -F "hash mismatch" err
+          '';
+          installPhase = "touch $out";
+        };
+
+    lock-reader =
+      assert canRead "Lock { deps: [] } // a comment";
+      assert canRead
+        ''Lock { deps: [LockedDep { name: "a", url: "https://x/$$\"\\", rev: "main", ${pin} }] }'';
+      assert
+        !canRead ''Lock { deps: [LockedDep { name: "a", url: "https://x/$", rev: "main", ${pin} }] }'';
+      assert !canRead ''Lock { deps: [LockedDep { name: "a", rev: "main", ${pin}, extra: true }] }'';
+      assert !canRead ''Lock { deps: [LockedDep { name: "a", ${pin} }] }'';
+      assert !canRead "Lock { schema_version: 2, deps: [] }";
+      pkgs.emptyFile;
+  }
+  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+    # The window demo of Blood's `ui` package: Objective-C, Metal, and members from Blood's source.
+    ui = buildBloodPackage {
+      pname = "ui-smoke";
+      version = "0";
+      src = pkgs.runCommand "ui-smoke-src" { } ''
+        mkdir -p $out/pkg
+        cp -R ${blood-src}/pkg/{abi,diff,verify,ui} $out/pkg/
+        cp ${./ui-workspace.blood} $out/workspace.blood
+      '';
+      entry = "ui.smoke.main";
+      doCheck = false;
+    };
+  }
+)

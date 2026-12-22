@@ -1,0 +1,6 @@
+Package {
+    name: "gitdep"
+    version: "0.1.0"
+    entry: "gitdep.main"
+    deps: [Dep { name: "casket", source: .Git { url: "https://github.com/anomalyco/casket.git", rev: "ab444a57ded3265a553c52e5222f91f27db15c7e", path: "lib" }, allow_ffi: true }]
+}
