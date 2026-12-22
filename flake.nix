@@ -11,27 +11,38 @@
         "aarch64-linux"
         "x86_64-linux"
       ];
-      eachSystem =
-        f:
-        nixpkgs.lib.genAttrs systems (
-          system:
-          f (
-            import nixpkgs {
-              inherit system;
-              overlays = [ self.overlays.default ];
-            }
-          )
-        );
+      pkgsFor = nixpkgs.lib.genAttrs systems (
+        system:
+        import nixpkgs {
+          inherit system;
+          overlays = [ self.overlays.default ];
+        }
+      );
+      eachSystem = f: nixpkgs.lib.mapAttrs (_: f) pkgsFor;
     in
     {
       overlays.default = final: _prev: {
         blood = final.callPackage ./packages/blood/package.nix { };
         blood-src = final.callPackage ./packages/blood-src/package.nix { };
+        buildBloodPackage = final.callPackage ./blood2nix/build-blood-package.nix { };
       };
+
+      lib = eachSystem (pkgs: {
+        inherit (pkgs) buildBloodPackage;
+      });
 
       packages = eachSystem (pkgs: {
         inherit (pkgs) blood blood-src;
         default = pkgs.blood;
+      });
+
+      devShells = eachSystem (pkgs: {
+        default = pkgs.mkShellNoCC { packages = [ pkgs.blood ]; };
+      });
+
+      checks = eachSystem (pkgs: {
+        hello = pkgs.callPackage ./checks/hello.nix { };
+        update-tool = pkgs.blood.updateScript;
       });
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
