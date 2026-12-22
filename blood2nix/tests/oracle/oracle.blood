@@ -1,0 +1,74 @@
+/// `oracle PROJECT CACHE` runs `blood pkg fetch` for PROJECT into a new cache and compares it with
+/// CACHE, the `pkgCache` of a buildBloodPackage build of PROJECT: the same trees, file for file
+/// with the same bytes and executable bits, and the same receipts with the same contents.
+namespace oracle
+
+/// Whether `name` is a tree or a receipt. Blood's cache also holds Git mirrors and other caches.
+priv fn compared(name: str) -> bool {
+    name.len() == 64 || name.starts_with(".git-") || name.starts_with(".tag-") || name.starts_with(".ws-")
+}
+
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = [e.name.clone() for e in std.sys.Fs.list(dir)?]
+    out.sort()
+    out
+}
+
+/// The differences between the directories `a` and `b`, as lines naming the paths under `rel`.
+priv fn diff_dirs(a: str, b: str, rel: str, top: bool, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let left = names(a)?
+    let right = names(b)?
+    for n in right {
+        if !left.contains(n) && (!top || compared(n)) { out.push("only in blood's cache: $rel$n") }
+    }
+    for n in left {
+        let path = "$rel$n"
+        if !right.contains(n) { out.push("only in buildBloodPackage's cache: $path"); continue }
+        let x = std.path.join(a, n)
+        let y = std.path.join(b, n)
+        let sx = std.sys.Fs.stat(x)?
+        let sy = std.sys.Fs.stat(y)?
+        if sx.kind is .Dir && sy.kind is .Dir { diff_dirs(x, y, "$path/", false, mut out)?; continue }
+        if !(sx.kind is .File && sy.kind is .File) { out.push("not both files: $path"); continue }
+        if (sx.mode & 0o111u16 == 0u16) != (sy.mode & 0o111u16 == 0u16) { out.push("executable bit differs: $path") }
+        if std.sys.Fs.read(x)? != std.sys.Fs.read(y)? { out.push("contents differ: $path") }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: oracle PROJECT CACHE")
+            return 2
+        }
+        let temp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+        let fetched = std.path.join(temp, "blood2nix-oracle-${std.sys.Process.pid()}")
+        try {
+            let env = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "BLOOD_PKG_CACHE"]
+            env.push("BLOOD_PKG_CACHE=$fetched")
+            let cmd = std.sys.command("blood")
+            std.sys.arg(mut cmd, "pkg")
+            std.sys.arg(mut cmd, "fetch")
+            std.sys.in_dir(mut cmd, args[0])
+            cmd.env = .Some(env)
+            cmd.stdout = .Inherit
+            cmd.stderr = .Inherit
+            let fetch = std.sys.Process.run_status(cmd)?
+            if !(fetch.status is .Code { code: 0 }) {
+                std.sys.Stdio.eprintln("oracle: blood pkg fetch failed: ${fetch.status}")
+                return 1
+            }
+            let out: Vec<str> = []
+            diff_dirs(args[1], fetched, "", true, mut out)?
+            std.sys.Fs.remove_tree(fetched)?
+            for line in out { std.sys.Stdio.eprintln(line) }
+            if out.len() == 0 {
+                std.sys.Stdio.eprintln("oracle: the caches match: ${names(args[1])?.len()} trees and receipts")
+                0
+            } else { 1 }
+        } catch {
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("oracle: $path: $kind"); 1 }
+        }
+    }
+}

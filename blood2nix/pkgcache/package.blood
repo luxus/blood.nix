@@ -1,0 +1,6 @@
+/// Lays out the packages of a package.lock as Blood's package cache, so that Blood can build offline.
+Package {
+    name: "pkgcache"
+    entry: "pkgcache.main"
+    caps: [.Env, .Fs, .Stdio]
+}

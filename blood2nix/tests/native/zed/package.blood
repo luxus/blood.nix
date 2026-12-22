@@ -1,0 +1,9 @@
+/// C code with an include directory, a library from nixpkgs and a framework.
+Package {
+    name: "zed"
+    ffi: Ffi {
+        symbols: ["zed_crc"]
+        common: Link { c_sources: ["c/zed.c"], include_dirs: ["include"], libs: ["z"] }
+        macos: Link { frameworks: ["CoreFoundation"], ld_flags: ["-Wl,-rpath,@loader_path/../lib"] }
+    }
+}

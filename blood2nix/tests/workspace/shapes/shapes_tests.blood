@@ -1,0 +1,7 @@
+namespace shapes;
+
+test "area and perimeter" {
+    let r = Rect { w: 3, h: 4 }
+    assert area(r) == 12
+    assert perimeter(r) == 14
+}

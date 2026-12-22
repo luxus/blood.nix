@@ -1,0 +1,6 @@
+/// Compares the package cache of buildBloodPackage with the one `blood pkg fetch` writes.
+Package {
+    name: "oracle"
+    entry: "oracle.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+}

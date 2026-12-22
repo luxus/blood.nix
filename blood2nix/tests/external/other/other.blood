@@ -1,0 +1,5 @@
+namespace other;
+
+pub fn main() -> u8 { 0u8 }
+
+test "returns 0" { assert main() == 0 }

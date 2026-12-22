@@ -1,0 +1,1 @@
+Workspace { members: ["pkg/abi", "pkg/diff", "pkg/verify", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/ui", "pkg/ui/examples"] }

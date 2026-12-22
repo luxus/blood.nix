@@ -1,0 +1,25 @@
+namespace hello;
+
+pub fn greet() -> str {
+    "hello from hello\n"
+}
+
+pub fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let msg: str = greet()
+    std.sys.Stdio.write_out(msg)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => 1u8
+        }
+    }
+}
+
+test "greets" {
+    assert greet() == "hello from hello\n"
+}

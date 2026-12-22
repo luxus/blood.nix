@@ -1,0 +1,14 @@
+namespace shapes;
+
+@derive(Copy)
+pub struct Rect { w: i64, h: i64 }
+
+pub fn area(r: Rect) -> i64 { r.w * r.h }
+
+pub fn perimeter(r: Rect) -> i64 { 2 * (r.w + r.h) }
+
+pub fn describe(r: Rect) -> str {
+    let a: i64 = area(r)
+    let p: i64 = perimeter(r)
+    "area $a, perimeter $p"
+}

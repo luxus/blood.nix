@@ -1,0 +1,11 @@
+namespace app;
+
+pub fn main() -> u8 {
+    let rows = count("a,b\n1,2\n")
+    provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("rows $rows") }
+    0u8
+}
+
+fn count(text: str) -> u64 { csv.count_rows(text, csv.Options.rfc4180()) ?? 0 }
+
+test "two rows" { assert count("a,b\n1,2\n") == 2 }

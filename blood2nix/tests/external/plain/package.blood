@@ -1,0 +1,2 @@
+/// It needs nothing from package.lock.
+Package { name: "plain", entry: "plain.main" }

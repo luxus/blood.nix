@@ -1,0 +1,11 @@
+namespace zed;
+
+pub extern service Native {
+    fn zed_crc(n: u32) -> u32 = "zed_crc";
+}
+
+pub fn crc(n: u32) -> u32 needs { Native } { Native.zed_crc(n) }
+
+test "crc of 7" {
+    provide { Native } { assert crc(7) == 3163809701 }
+}

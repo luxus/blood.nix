@@ -1,0 +1,25 @@
+namespace app;
+
+fn line() -> str {
+    let d: str = shapes.describe(shapes.Rect { w: 3, h: 4 })
+    "app: $d\n"
+}
+
+pub fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(line())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => 1u8
+        }
+    }
+}
+
+test "prints area and perimeter" {
+    assert line() == "app: area 12, perimeter 14\n"
+}

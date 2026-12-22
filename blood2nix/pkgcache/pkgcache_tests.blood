@@ -1,0 +1,57 @@
+namespace pkgcache
+
+priv fn csv() -> Entry {
+    Entry {
+        name: "csv"
+        url: "https://github.com/anomalyco/blood.git"
+        ref: "refs/tags/v0.0.19"
+        rev: "2d107f137191b2c89b36998034017627a48fbf34"
+        commit: "2d107f137191b2c89b36998034017627a48fbf34"
+        path: "pkg/csv"
+        hash: "blake3:0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203"
+        deps: []
+        tree: "/src/pkg/csv"
+    }
+}
+
+priv fn sorted_names(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = [e.name.clone() for e in std.sys.Fs.list(dir)?]
+    names.sort()
+    std.text.join(names, "\n")
+}
+
+/// The names are those that `blood pkg fetch` of Blood 0.0.19 wrote for the same entry.
+test "a cache like that of blood pkg fetch" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/src/pkg/csv/data")?
+        std.sys.write_text("/src/pkg/csv/data/a.csv", "1,2")?
+        write_cache([csv()], "/out")?
+        assert sorted_names("/out")? == """
+            .git-2aaf04989b87334c7a2287ca376ede61a1cffa39a1c58bcf6b56b02aadb1c6d1
+            .tag-fca09f5967b50691e4b34dedaf3448047e6bebcf7e7542733ddf1b1fb2bdfcc3
+            .ws-3cfb93473afeebf5b9298fc19b1820a68b07b79d7a07cb4fedf1b14db9449854
+            0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203
+            """.trim()
+        assert std.sys.Fs.read_text("/out/0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203/data/a.csv")? == "1,2"
+        assert std.sys.Fs.read_text("/out/.ws-3cfb93473afeebf5b9298fc19b1820a68b07b79d7a07cb4fedf1b14db9449854")?
+            == "3cfb93473afeebf5b9298fc19b1820a68b07b79d7a07cb4fedf1b14db9449854\npkg/csv\n"
+    }
+}
+
+test "a rev that is not the commit gets a receipt for each, and no tag receipt" {
+    let e = Entry { rev: "main", ref: "refs/heads/main", ..csv() }
+    let files = [r.file.clone() for r in receipts(e, [e.clone()])]
+    assert files.len() == 3 && files[0].starts_with(".git-") && files[1].starts_with(".git-") && files[0] != files[1]
+    assert files[2].starts_with(".ws-")
+}
+
+test "packages of another repository are workspace members only when a sibling depends on them" {
+    let url = "https://example.com/mono.git"
+    let a = Entry { name: "a", url: url.clone(), ref: "", path: "pkg/a", deps: ["b"], ..csv() }
+    let b = Entry { name: "b", url: url.clone(), ref: "", path: "pkg/b", ..csv() }
+    let root = Entry { name: "r", url: "https://example.com/r.git", ref: "", path: "", ..csv() }
+    let lock: Vec<Entry> = [a.clone(), b.clone(), root.clone()]
+    assert receipts(a, lock).len() == 1
+    assert receipts(b, lock).len() == 2
+    assert receipts(root, lock).len() == 1
+}

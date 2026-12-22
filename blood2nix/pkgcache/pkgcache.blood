@@ -1,0 +1,110 @@
+/// `pkgcache ENTRIES OUT` writes the package cache that `blood pkg fetch` would write for a
+/// package.lock: a copy of each package tree, named by its hash, and the receipts Blood reads
+/// before it uses a tree. Blood itself checks each tree against the hash.
+namespace pkgcache
+
+/// One entry of package.lock, and `tree`, the package's folder at the locked commit.
+@derive(std.Json)
+pub struct Entry {
+    name: str
+    url: str
+    ref: str
+    rev: str
+    commit: str
+    path: str
+    hash: str
+    deps: Vec<str>
+    tree: str
+}
+
+pub struct Receipt { file: str, text: str }
+
+/// The repository that `.Blood` dependencies come from.
+priv const OFFICIAL_URL: str = "https://github.com/anomalyco/blood.git"
+
+/// A receipt id: the BLAKE3 key derived under `domain` from the packed `parts`.
+priv fn id(domain: str, parts: Vec<str>) -> str {
+    let packed: Vec<u8> = []
+    bind.Pack.pack(parts, mut packed.items)
+    std.enc.hex_32(std.hash.blake3_derive_key(domain, packed.view_of()))
+}
+
+priv fn is_commit(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+/// The commit an entry was taken at, or "" when the lock does not say.
+priv fn commit_of(e: Entry) -> str {
+    if is_commit(e.commit) { e.commit.clone() } else if is_commit(e.rev) { e.rev.clone() } else { "" }
+}
+
+priv fn git_receipt(e: Entry, rev: str) -> Receipt {
+    let id = id("blood.pkg.git.v1", [e.url.clone(), rev.clone(), e.path.clone(), e.hash.clone()])
+    Receipt { file: ".git-$id", text: id }
+}
+
+/// Whether Blood looks `e` up by name in its repository's workspace.blood: for a `.Blood`
+/// dependency, and for a package that another package of the same repository depends on.
+priv fn is_workspace_member(e: Entry, entries: Vec<Entry>) -> bool {
+    if e.path == "" || commit_of(e) == "" { return false }
+    if e.url == OFFICIAL_URL { return true }
+    std.slice.any(entries.view_of()) { p => p.url == e.url && commit_of(p) == commit_of(e) && p.deps.contains(e.name) }
+}
+
+/// The receipts that let Blood use `e` offline; `entries` is the whole lock.
+pub fn receipts(e: Entry, entries: Vec<Entry>) -> Vec<Receipt> {
+    let out: Vec<Receipt> = [git_receipt(e, e.rev)]
+    if e.commit != "" && e.commit != e.rev { out.push(git_receipt(e, e.commit)) }
+    if e.ref.starts_with("refs/tags/") && is_commit(e.rev) {
+        let id = id("blood.pkg.tag.v1", [e.url.clone(), e.ref.clone(), e.rev.clone()])
+        out.push(Receipt { file: ".tag-$id", text: id })
+    }
+    if is_workspace_member(e, entries) {
+        let id = id("blood.pkg.ws-member.v1", [e.url.clone(), commit_of(e), e.name.clone()])
+        out.push(Receipt { file: ".ws-$id", text: "$id\n${e.path}\n" })
+    }
+    out
+}
+
+pub fn write_cache(entries: Vec<Entry>, out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(out)?
+    for e in entries {
+        let tree = std.path.join(out, e.hash.replace("blake3:", ""))
+        if !std.sys.Fs.exists(tree)? { copy_tree(e.tree, tree)? }
+        for r in receipts(e, entries) { std.sys.write_text(std.path.join(out, r.file), r.text)? }
+    }
+}
+
+/// Copies a directory, keeping each file's permission bits, which are part of the tree's hash.
+priv fn copy_tree(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for item in std.sys.Fs.list(from)? {
+        let source = std.path.join(from, item.name)
+        let target = std.path.join(to, item.name)
+        if item.kind is .Dir { copy_tree(source, target)? }
+        else { let _ = std.sys.Fs.copy_file_with(source, target, std.sys.CopyOptions {})? }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: pkgcache ENTRIES OUT")
+            return 2
+        }
+        try {
+            write_cache(std.json.decode<Vec<Entry>>(std.sys.Fs.read_text(args[0])?)?, args[1])?
+            0
+        } catch {
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("pkgcache: $path: $kind"); 1 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("pkgcache: ${args[0]} is not UTF-8"); 1 }
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("pkgcache: ${args[0]} is not a list of entries"); 1 }
+        }
+    }
+}

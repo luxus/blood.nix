@@ -1,0 +1,1 @@
+Workspace { members: ["app", "zed", "unused"], default: ["app"] }
