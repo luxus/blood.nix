@@ -1,28 +1,41 @@
 name: watch
 
-# Starts the update as soon as Anomaly publishes a release.
+# Every other hour: start the update when Anomaly has published a newer release.
 on:
   schedule:
     - cron: "17 */2 * * *"
   workflow_dispatch:
 
-permissions:
-  actions: write
-  contents: read
+permissions: {}
 
 jobs:
-  watch:
-    runs-on: ubuntu-slim
+  check:
+    # The updater needs blood, which a cache miss builds.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      newer: ${{ steps.check.outputs.newer }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
-      - uses: cachix/cachix-action@v18
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: sakompella
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            allow-import-from-derivation = false
+            extra-substituters = https://sakompella.cachix.org
+            extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
       - id: check
-        continue-on-error: true
         run: nix run .#blood.updater -- --check
-      - if: steps.check.outcome == 'failure'
-        run: gh workflow run update.yml
+
+  dispatch:
+    needs: check
+    if: needs.check.outputs.newer == 'true'
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run update.yml -R ${{ github.repository }}
         env:
           GH_TOKEN: ${{ github.token }}

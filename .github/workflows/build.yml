@@ -1,5 +1,12 @@
 name: build
 
+# Required: `ci.required` (the release `blood`, its checks and buildBloodPackage's tests) on
+# all three systems, and the format check. Only they move main (update.yml) and publish.
+# Optional: `ci.optional` (blood-nightly, blood-head). A failure is a warning; the previous
+# nightly stays pinned.
+#
+# Steps run nix, or one cachix, git or gh command. Decisions are made in Blood
+# (packages/blood/update) or by `if:` conditions.
 on:
   push:
     branches: [main, "ci-*"]
@@ -8,19 +15,26 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: The branch, tag or commit to build
+        description: The commit to build
         type: string
         required: true
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   # nixfmt in nixpkgs' style, through treefmt (the flake's formatter).
   format:
     runs-on: ubuntu-slim
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: cachix/install-nix-action@v32
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix fmt -- --ci
 
   build:
@@ -36,27 +50,57 @@ jobs:
             system: aarch64-darwin
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: cachix/install-nix-action@v32
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           # One Blood compiler build needs 9 to 11 GB of memory.
-          extra_nix_config: max-jobs = 1
-      - uses: cachix/cachix-action@v18
+          extra_nix_config: |
+            allow-import-from-derivation = false
+            extra-substituters = https://sakompella.cachix.org
+            extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
+            max-jobs = 1
+      # default.nix (flake-compat) gives Nix without flakes the same derivation.
+      - run: nix eval --impure --expr 'let f = builtins.getFlake (toString ./.); s = builtins.currentSystem; in assert (import ./.).packages.${s}.blood.drvPath == f.packages.${s}.blood.drvPath; true'
+      - run: nix build .#ci.required -L --keep-going
+      - id: optional
+        continue-on-error: true
+        run: nix build .#ci.optional -L --keep-going
+      - if: steps.optional.outcome == 'failure'
+        run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly or blood-head did not build or pass its checks; see the ci.optional step. main can still move, and the previous nightly stays pinned."
+      # Only main publishes, and only what passed. The paths stay unpinned until the publish job.
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: nix build --no-link --print-out-paths .#blood | nix run --inputs-from . nixpkgs#cachix -- push sakompella
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.optional.outcome == 'success'
+        run: nix build --no-link --print-out-paths .#blood-nightly | nix run --inputs-from . nixpkgs#cachix -- push sakompella
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  # Once all three systems pass: pins keep every release and the latest nightly out of
+  # Cachix's garbage collection.
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        system: [x86_64-linux, aarch64-linux, aarch64-darwin]
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: sakompella
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          skipPush: true
-      # default.nix (flake-compat) gives non-flake Nix the same derivation.
-      - run: test "$(nix-instantiate -A packages.${{ matrix.system }}.blood)" = "$(nix eval --raw .#blood.drvPath)"
-      - run: nix build .#blood .#blood-nightly -L
-      - run: nix flake check -L
-      - if: github.event_name != 'pull_request'
-        run: cachix push sakompella $(nix build --no-link --print-out-paths .#blood .#blood-nightly)
-      # Pins keep every release and the latest nightly out of garbage collection.
-      # The update workflow calls this one from main, with the branch it merges.
-      - if: github.ref == 'refs/heads/main'
-        run: cachix pin sakompella blood-${{ matrix.system }} $(nix build --no-link --print-out-paths .#blood)
-      - if: github.ref == 'refs/heads/main'
-        run: cachix pin sakompella blood-nightly-${{ matrix.system }} $(nix build --no-link --print-out-paths .#blood-nightly) --keep-revisions 1
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix run --inputs-from . nixpkgs#cachix -- pin sakompella blood-${{ matrix.system }} "$(nix eval --raw .#packages.${{ matrix.system }}.blood.outPath)"
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      # The nightly is in the cache only if it passed, on this run or an earlier one;
+      # otherwise the pin fails and the previous nightly stays pinned.
+      - continue-on-error: true
+        run: nix run --inputs-from . nixpkgs#cachix -- pin sakompella blood-nightly-${{ matrix.system }} "$(nix eval --raw .#packages.${{ matrix.system }}.blood-nightly.outPath)" --keep-revisions 1
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}

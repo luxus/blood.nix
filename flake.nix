@@ -3,8 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    # Blood's default branch. The daily update moves blood-nightly only after it
-    # builds and passes the checks, and moves blood-head without building it.
+    # Blood's default branch. The daily update moves both; only blood-nightly is cached.
     blood-nightly = {
       url = "github:anomalyco/blood/dev";
       flake = false;
@@ -49,12 +48,30 @@
         }
       );
       eachSystem = f: nixpkgs.lib.mapAttrs (_: f) pkgsFor;
+
+      # Must pass to move main and to publish: the release and buildBloodPackage, which uses it.
+      required =
+        pkgs:
+        {
+          blood-hello = pkgs.blood.tests.hello;
+          blood-updater = pkgs.blood.updater;
+        }
+        // import ./lib/build-blood-package/tests { inherit pkgs; };
+
+      # Built and reported, but never blocks: Blood's dev branch.
+      optional = pkgs: {
+        inherit (pkgs) blood-nightly blood-head;
+        blood-nightly-hello = pkgs.blood-nightly.tests.hello;
+      };
     in
     {
       overlays.default = final: _prev: {
         blood = final.callPackage ./packages/blood/package.nix { };
         blood-nightly = final.callPackage ./packages/blood/package.nix { unstable = blood-nightly; };
-        blood-head = final.callPackage ./packages/blood/package.nix { unstable = blood-head; };
+        blood-head = final.callPackage ./packages/blood/package.nix {
+          unstable = blood-head;
+          pname = "blood-head";
+        };
         buildBloodPackage = final.callPackage ./lib/build-blood-package { };
       };
 
@@ -83,15 +100,15 @@
         default = pkgs.mkShellNoCC { packages = [ pkgs.blood ]; };
       });
 
-      checks = eachSystem (
-        pkgs:
-        {
-          blood-hello = pkgs.blood.tests.hello;
-          blood-nightly-hello = pkgs.blood-nightly.tests.hello;
-          blood-updater = pkgs.blood.updater;
-        }
-        // import ./lib/build-blood-package/tests { inherit pkgs; }
-      );
+      checks = eachSystem required;
+
+      # For CI: `nix build .#ci.required` and `nix build .#ci.optional`.
+      legacyPackages = eachSystem (pkgs: {
+        ci = {
+          required = pkgs.linkFarm "required" ({ inherit (pkgs) blood; } // required pkgs);
+          optional = pkgs.linkFarm "optional" (optional pkgs);
+        };
+      });
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
     };

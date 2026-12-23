@@ -20,10 +20,11 @@ Open a shell with `blood`:
 nix develop github:sakompella/blood.nix
 ```
 
-Without flakes, from a checkout, `nix-build -A packages.x86_64-linux.blood` builds `blood` and
+Without flakes, from a checkout, `nix-build -A packages.<system>.blood` builds `blood` and
 `nix-shell` opens the same shell.
 
-The overlay adds `blood` and `buildBloodPackage` to nixpkgs:
+The overlay adds `buildBloodPackage` and the packages in the table under [`blood`](#blood) to
+nixpkgs:
 
 ```nix
 {
@@ -86,7 +87,8 @@ hash is needed.
 
 - `.Blood` packages: taken from the source that `blood` is built from. A lock written by another
   Blood version stops the evaluation; lock again with this one.
-- `.Git` packages: fetched with `builtins.fetchGit` at the locked commit.
+- `.Git` packages: fetched with `builtins.fetchGit` at the locked commit. A `.Git` package from
+  `https://github.com/anomalyco/blood.git` counts as a `.Blood` one.
 - The build runs without network access, and Blood checks every package against the hash in
   `package.lock`.
 
@@ -103,15 +105,15 @@ hash is needed.
 - Platforms: `aarch64-darwin`, `aarch64-linux`, `x86_64-linux`. No Intel macOS: Anomaly ships no
   binary there to start the build from.
 - Prebuilt builds come from https://sakompella.cachix.org, which the flake offers as a substituter.
-  The cache keeps every release and the latest nightly. Building `blood` yourself takes 10 to 20
-  minutes and up to 11 GB of memory.
+  The cache keeps every release and the latest nightly that passed. Building `blood` yourself
+  takes 10 to 20 minutes and up to 11 GB of memory.
 - `blood-dev` is Blood's developer tool, installed next to `blood`.
 
 | Attribute | Follows | Cached |
 |---|---|---|
 | `blood` | the latest Anomaly release | yes |
-| `blood-nightly` | Blood's `dev` branch, moved daily once it builds and passes the checks | yes |
-| `blood-head` | Blood's `dev` branch, moved daily without building; use `--override-input blood-head github:anomalyco/blood/dev` for the newest commit | no |
+| `blood-nightly` | Blood's `dev` branch, moved daily | when it builds and passes its checks |
+| `blood-head` | Blood's `dev` branch, moved daily; use `--override-input blood-head github:anomalyco/blood/dev` for the newest commit | no |
 
 `buildBloodPackage` uses `blood` and takes `.Blood` packages from its source. To build with the
 nightly, use `buildBloodPackage.override { blood = blood-nightly; }`.
