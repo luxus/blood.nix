@@ -51,12 +51,14 @@
       );
       eachSystem = f: nixpkgs.lib.mapAttrs (_: f) pkgsFor;
 
-      # Must pass to move main and to publish: the release and buildBloodPackage, which uses it.
+      # Must pass to move main and to publish: the release, buildBloodPackage, which uses it, and
+      # the Neovim plugin, which checks the grammar.
       required =
         pkgs:
         {
           blood-hello = pkgs.blood.tests.hello;
           blood-updater = pkgs.blood.updater;
+          blood-nvim-highlight = pkgs.blood-nvim.tests.highlight;
         }
         // import ./lib/build-blood-package/tests { inherit pkgs; };
 
@@ -74,6 +76,7 @@
         tree-sitter-blood = final.callPackage ./packages/tree-sitter-blood/package.nix {
           src = tree-sitter-blood;
         };
+        blood-nvim = final.callPackage ./packages/blood-nvim/package.nix { };
       };
 
       lib = eachSystem (pkgs: {
@@ -85,6 +88,7 @@
           blood
           blood-nightly
           tree-sitter-blood
+          blood-nvim
           ;
         default = pkgs.blood;
       });
