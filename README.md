@@ -3,8 +3,8 @@
 Nix packages for [Blood](https://blood-lang.org), the programming language from Anomaly, and
 `buildBloodPackage`, a builder for Blood projects.
 
-`blood` is the Blood compiler, version 0.0.19, built from the source at its release commit, with
-the standard library compiled and sealed by that compiler. It is packaged for `aarch64-darwin`,
+`blood` is the Blood compiler, version 0.0.19, built from the source at its release commit. Its
+standard library is built by that compiler. It is packaged for `aarch64-darwin`,
 `aarch64-linux` and `x86_64-linux`.
 
 ## Use
@@ -46,9 +46,9 @@ The overlay adds `blood`, `blood-src` and `buildBloodPackage` to nixpkgs:
 
 ## The `blood` package
 
-- The compiler is built the way Blood's release scripts build it: the official 0.0.19 release
-  binary compiles the packages in `tools/bootstrap-members.txt`, and the result seals its own
-  standard library with `blood build --std-store`. A build takes about 10 minutes and up to
+- The build follows Blood's release scripts, without profile-guided optimization: the official
+  0.0.19 release binary compiles the packages in `tools/bootstrap-members.txt`, and the new
+  compiler builds its standard library with `blood build --std-store`. A build takes about 10 minutes and up to
   9 GB of memory.
 - `blood` runs with clang and lld from nixpkgs, in a shell and inside Nix builds. It sets
   `BLOOD_TOOLCHAIN=local`, so a `toolchain:` pin in a workspace does not download another compiler.
@@ -57,6 +57,10 @@ The overlay adds `blood`, `blood-src` and `buildBloodPackage` to nixpkgs:
   ([anomalyco/blood#59](https://github.com/anomalyco/blood/issues/59)).
 - `blood-src` is the source tree at the release commit, with `version` and `rev` attributes.
   Blood's own library packages are in `${blood-src}/pkg`.
+- The build starts from Anomaly's release binary for the same system. There is none for Intel
+  macOS, so there is no `x86_64-darwin` package.
+- The release archives include `blood-dev` and a `share` directory (the agent skill and upgrade
+  notes). This package has neither.
 
 ## Building Blood projects
 
@@ -114,10 +118,3 @@ The build runs without network access, and Blood checks every package against th
 - `package.lock` entries without a `url` cannot be fetched.
 - `buildBloodPackage` has been tested on `aarch64-darwin` and `x86_64-linux`, not on
   `aarch64-linux`.
-
-## Limits
-
-- The build starts from Anomaly's release binary for the same system. There is none for Intel
-  macOS, so this repository has no `x86_64-darwin` package.
-- The release archives include `blood-dev` and a `share` directory (the agent skill and upgrade
-  notes). This package has neither.
