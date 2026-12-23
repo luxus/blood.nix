@@ -47,9 +47,11 @@ let
         version = "${seedVersion}-unstable-${builtins.substring 0 4 date}-${builtins.substring 4 2 date}-${builtins.substring 6 2 date}";
         seed = {
           version = seedVersion;
-          # seed.json lists no arm64 Linux archive; hashes.json has it for its release.
+          # seed.json lists no arm64 Linux archive; hashes.json has it for its release and that
+          # release's seed.
           hashes =
-            lib.optionalAttrs (seedVersion == release.version) release.hashes
+            lib.optionalAttrs (seedVersion == release.seed.version) release.seed.hashes
+            // lib.optionalAttrs (seedVersion == release.version) release.hashes
             // lib.mapAttrs' (archive: hex: lib.nameValuePair systems.${archive} "sha256:${hex}") pin.sha256;
         };
       };
@@ -127,7 +129,7 @@ let
   seed =
     official "blood-seed" channel.seed.version
       channel.seed.hashes.${system}
-        or (throw "blood: no hash for Blood ${channel.seed.version}'s ${archives.${system}} archive; seed.json has none and hashes.json is at ${release.version}");
+        or (throw "blood: no hash for Blood ${channel.seed.version}'s ${archives.${system}} archive; seed.json has none and hashes.json has ${release.version} and its seed ${release.seed.version}");
 
   # Blood's bootstrap: the compiler and the packages in tools/bootstrap-members.txt,
   # built by `compiler` in a workspace of their own.

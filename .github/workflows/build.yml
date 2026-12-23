@@ -47,6 +47,25 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix fmt -- --ci
 
+  # Optional: every output on every system evaluates, blood-nightly's included. A failure is a
+  # warning, like the nightly build.
+  eval:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            allow-import-from-derivation = false
+      - id: check
+        continue-on-error: true
+        run: nix flake check --all-systems --no-build
+      - if: steps.check.outcome == 'failure'
+        run: echo "::warning title=nix flake check failed::An output does not evaluate on some system; see the check step."
+
   build:
     strategy:
       fail-fast: false
