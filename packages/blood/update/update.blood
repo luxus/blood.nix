@@ -125,31 +125,69 @@ pub fn allowed(path: str, hashes_json: str, readme: str) -> bool {
         || (path.starts_with("lib/build-blood-package/tests/") && path.ends_with("/package.lock"))
 }
 
-/// Whether flake.lock `after` differs from `before` only in the `rev`, `narHash` and
-/// `lastModified` lines of the blood-nightly node, so that it still comes from
-/// github:anomalyco/blood and no other input moves. Nix writes one key per line.
+/// Whether flake.lock `after` is `before` with only blood-nightly's `locked.rev`,
+/// `locked.narHash` and `locked.lastModified` changed, each to a value of its form: a commit of
+/// 40 lowercase hex digits, a sha256 SRI hash and a whole number. Everything else, member order
+/// and blood-nightly's owner, repo and type included, must be equal.
 pub fn lock_change_ok(before: str, after: str) -> bool {
-    let old = before.split("\n")
-    let new = after.split("\n")
-    if old.len() != new.len() { return false }
-    let node = ""
-    for i in 0..old.len() {
-        if old[i].starts_with("    \"") && old[i].ends_with("\": {") { node = old[i].trim().clone() }
-        if old[i] != new[i] {
-            let key = update.lock_key(old[i])
-            if node != "\"blood-nightly\": {" || key.len() == 0 || update.lock_key(new[i]) != key { return false }
-        }
+    try {
+        update.same_lock(std.json.decode<std.json.Value>(before)?, std.json.decode<std.json.Value>(after)?, "")
+    } catch {
+        std.json.Bad { .. } => false
     }
-    true
 }
 
-/// `rev`, `narHash` or `lastModified` for a flake.lock line with that key, otherwise "".
-fn lock_key(line: str) -> str {
-    let t = line.trim()
-    for key in ["rev", "narHash", "lastModified"] {
-        if t.starts_with("\"$key\": ") { return key.clone() }
+/// `lock_change_ok` for the values at `path` (such as `.nodes.nixpkgs`) in the two locks.
+fn same_lock(old: std.json.Value, new: std.json.Value, path: str) -> bool {
+    if path == ".nodes.blood-nightly.locked.rev" { return update.is_str_of(new, 40, "0123456789abcdef") }
+    if path == ".nodes.blood-nightly.locked.narHash" { return update.is_nar_hash(new) }
+    if path == ".nodes.blood-nightly.locked.lastModified" { return update.is_whole(new) }
+    match old {
+        .Object { keys, values } => match new {
+            .Object { keys: new_keys, values: new_values } => {
+                if keys != new_keys || values.len() != new_values.len() { return false }
+                for i in 0..keys.len() {
+                    if !update.same_lock(values.get(i).clone(), new_values.get(i).clone(), "$path.${keys.get(i)}") { return false }
+                }
+                true
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => old == new,
     }
-    ""
+}
+
+/// Whether `v` is a string of `len` characters, each one of `chars`.
+fn is_str_of(v: std.json.Value, len: u64, chars: str) -> bool {
+    match v {
+        .Str { value } => value.len() == len && update.only(value, chars),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+/// Whether `v` is a sha256 SRI hash, as Nix writes narHash.
+fn is_nar_hash(v: std.json.Value) -> bool {
+    match v {
+        .Str { value } => value.len() == 51 && value.starts_with("sha256-") && value.ends_with("=")
+            && update.only(value[7..50].clone(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+/// Whether `v` is a whole number of at most 12 digits, as Nix writes lastModified.
+fn is_whole(v: std.json.Value) -> bool {
+    match v {
+        .Number { value } => value.text.len() > 0 && value.text.len() <= 12 && update.only(value.text, "0123456789"),
+        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+/// Whether every character of `s` is one of `chars`.
+fn only(s: str, chars: str) -> bool {
+    for i in 0..s.len() {
+        if !std.text.contains(chars, s[i..i + 1]) { return false }
+    }
+    true
 }
 
 /// Commits `patch` with `git am` and keeps the commit only if it is one new child of the commit
@@ -206,10 +244,7 @@ pub fn plain_version(v: str) -> bool {
     let parts = v.split(".")
     if parts.len() != 3 { return false }
     for p in parts {
-        if p.len() == 0 || p.len() > 9 { return false }
-        for i in 0..p.len() {
-            if !std.text.contains("0123456789", p[i..i + 1]) { return false }
-        }
+        if p.len() == 0 || p.len() > 9 || !update.only(p, "0123456789") { return false }
     }
     true
 }
