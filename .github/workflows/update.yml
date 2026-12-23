@@ -1,0 +1,73 @@
+name: update
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: update
+
+env:
+  GIT_AUTHOR_NAME: github-actions[bot]
+  GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+  GIT_COMMITTER_NAME: github-actions[bot]
+  GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  # blood-head follows Blood's default branch without being built.
+  head:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake update blood-head --commit-lock-file
+      - run: git push origin HEAD:main
+
+  # The release and blood-nightly move only if they build and pass the checks.
+  update:
+    needs: head
+    runs-on: ubuntu-slim
+    outputs:
+      changed: ${{ steps.branch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: sakompella
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - run: nix run .#blood.updater
+      - run: nix flake update blood-nightly
+      - id: branch
+        run: |
+          git diff --quiet && exit 0
+          git commit -am "blood: update to $(nix eval --raw .#blood.version), nightly to $(nix eval --raw .#blood-nightly.version)"
+          git push --force origin HEAD:refs/heads/ci-update
+          echo changed=true >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ci-update
+    secrets: inherit
+
+  merge:
+    needs: build
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ci-update
+          fetch-depth: 0
+      # Without --force, git refuses anything but a fast-forward.
+      - run: git push origin HEAD:main

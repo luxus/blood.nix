@@ -1,0 +1,28 @@
+name: watch
+
+# Starts the update as soon as Anomaly publishes a release.
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: sakompella
+      - id: check
+        continue-on-error: true
+        run: nix run .#blood.updater -- --check
+      - if: steps.check.outcome == 'failure'
+        run: gh workflow run update.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+    branches: [main, "ci-*"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch, tag or commit to build
+        type: string
+        required: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: x86_64-linux
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+          - os: macos-15
+            system: aarch64-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: cachix/install-nix-action@v32
+        with:
+          # One Blood compiler build needs 9 to 11 GB of memory.
+          extra_nix_config: max-jobs = 1
+      - uses: cachix/cachix-action@v18
+        with:
+          name: sakompella
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - run: nix build .#blood .#blood-nightly -L
+      - run: nix flake check -L
+      - if: github.event_name != 'pull_request'
+        run: cachix push sakompella $(nix build --no-link --print-out-paths .#blood .#blood-nightly)
+      # Pins keep every release and the latest nightly out of garbage collection.
+      # The update workflow calls this one from main, with the branch it merges.
+      - if: github.ref == 'refs/heads/main'
+        run: cachix pin sakompella blood-${{ matrix.system }} $(nix build --no-link --print-out-paths .#blood)
+      - if: github.ref == 'refs/heads/main'
+        run: cachix pin sakompella blood-nightly-${{ matrix.system }} $(nix build --no-link --print-out-paths .#blood-nightly) --keep-revisions 1

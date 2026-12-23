@@ -11,6 +11,7 @@ Run the compiler:
 
 ```sh
 nix run github:sakompella/blood.nix#blood -- --version
+nix run github:sakompella/blood.nix#blood-dev -- --help
 ```
 
 Open a shell with `blood`:
@@ -19,7 +20,7 @@ Open a shell with `blood`:
 nix develop github:sakompella/blood.nix
 ```
 
-The overlay adds `blood`, `blood-src` and `buildBloodPackage` to nixpkgs:
+The overlay adds `blood` and `buildBloodPackage` to nixpkgs:
 
 ```nix
 {
@@ -80,8 +81,8 @@ Other arguments go to `mkDerivation`. The program is installed as `bin/<pname>`,
 They come from `package.lock`, which `blood pkg add` and `blood pkg lock` write. Commit it. No Nix
 hash is needed.
 
-- `.Blood` packages: taken from Blood's source at the release that `blood` is built from. A lock
-  written by another Blood version stops the evaluation; lock again with this one.
+- `.Blood` packages: taken from the source that `blood` is built from. A lock written by another
+  Blood version stops the evaluation; lock again with this one.
 - `.Git` packages: fetched with `builtins.fetchGit` at the locked commit.
 - The build runs without network access, and Blood checks every package against the hash in
   `package.lock`.
@@ -92,13 +93,22 @@ hash is needed.
   supported.
 - A `.Path` dependency must be inside `src`.
 - `package.lock` entries without a `url` cannot be fetched.
-- Tested on `aarch64-darwin` and `x86_64-linux`, not on `aarch64-linux`.
 
 ## `blood`
 
 - Current version: 0.0.19
 - Platforms: `aarch64-darwin`, `aarch64-linux`, `x86_64-linux`. No Intel macOS: Anomaly ships no
   binary there to start the build from.
-- Building it takes about 10 minutes and up to 9 GB of memory. There is no binary cache.
-- A `toolchain:` pin in a workspace is ignored, so `blood` never downloads another compiler.
-- Not included: `blood-dev` and the release archives' `share/` (the agent skill and upgrade notes).
+- Prebuilt builds come from https://sakompella.cachix.org, which the flake offers as a substituter.
+  The cache keeps every release and the latest nightly. Building `blood` yourself takes 10 to 20
+  minutes and up to 11 GB of memory.
+- `blood-dev` is Blood's developer tool, installed next to `blood`.
+
+| Attribute | Follows | Cached |
+|---|---|---|
+| `blood` | the latest Anomaly release | yes |
+| `blood-nightly` | Blood's `dev` branch, moved daily once it builds and passes the checks | yes |
+| `blood-head` | Blood's `dev` branch, moved daily without building; use `--override-input blood-head github:anomalyco/blood/dev` for the newest commit | no |
+
+`buildBloodPackage` uses `blood` and takes `.Blood` packages from its source. To build with the
+nightly, use `buildBloodPackage.override { blood = blood-nightly; }`.
