@@ -112,6 +112,11 @@ helper's: the same trees, file by file with the same bytes and executable bits, 
 receipts with the same contents. It ignores `git/` and `ffi-symbols/` and prints every
 difference. Use `tests/git-dep` the same way for a `.Git` dependency.
 
+`blood pkg fetch` leaves `.blood/` in the fixture, with the fetched packages already mounted.
+Git ignores it, so the flake's checks do not see it. Delete it before you build a fixture from a
+plain path: Blood uses a mounted package without reading the cache, which hides cache bugs and
+makes the `tampered-tree` check fail.
+
 ## When a Blood upgrade breaks it
 
 Symptoms: an offline build stops with "missing or invalid package provenance receipt", "release
