@@ -170,10 +170,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     homepage = "https://blood-lang.org";
     changelog = "https://github.com/anomalyco/blood/releases/tag/v${release.version}";
     license = lib.licenses.mit;
-    sourceProvenance = [
-      lib.sourceTypes.fromSource
-      lib.sourceTypes.binaryNativeCode
-    ];
+    sourceProvenance = [ lib.sourceTypes.fromSource ];
     platforms = lib.attrNames archives;
     mainProgram = "blood";
   };
