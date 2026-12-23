@@ -12,8 +12,6 @@
   callPackage,
   # A checkout of Blood's default branch to build instead of the release.
   unstable ? null,
-  # blood-head gets its own name, so that it never shares a cached path with blood-nightly.
-  pname ? "blood",
 }:
 
 let
@@ -167,7 +165,7 @@ let
   stage1 = compile "stage1" seed;
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
-  inherit pname;
+  pname = "blood";
   inherit (channel) version src;
 
   nativeBuildInputs = [ makeBinaryWrapper ];

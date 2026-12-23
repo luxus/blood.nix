@@ -2,7 +2,7 @@ name: build
 
 # Required: `ci.required` (the release `blood`, its checks and buildBloodPackage's tests) on
 # all three systems, and the format check. Only they move main (update.yml) and publish.
-# Optional: `ci.optional` (blood-nightly, blood-head). A failure is a warning; the previous
+# Optional: `ci.optional` (blood-nightly and its check). A failure is a warning; the previous
 # nightly stays pinned.
 #
 # Steps run nix, or one cachix, git or gh command. Decisions are made in Blood
@@ -69,7 +69,7 @@ jobs:
         continue-on-error: true
         run: nix build .#ci.optional -L --keep-going
       - if: steps.optional.outcome == 'failure'
-        run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly or blood-head did not build or pass its checks; see the ci.optional step. main can still move, and the previous nightly stays pinned."
+        run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly did not build or pass its checks; see the ci.optional step. main can still move, and the previous nightly stays pinned."
       # Only main publishes, and only what passed. The paths stay unpinned until the publish job.
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: nix build --no-link --print-out-paths .#blood | nix run --inputs-from . nixpkgs#cachix -- push sakompella

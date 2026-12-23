@@ -8,7 +8,7 @@ pub struct Failed { why: str }
 /// Without a flag, write the latest Blood release to HASHES_JSON and its version to the
 /// `Current version: ` line of README. `--check` writes nothing and reports whether a newer
 /// release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
-/// `--commit` also moves the flake inputs blood-nightly and blood-head and, if anything changed,
+/// `--commit` also moves the flake input blood-nightly and, if anything changed,
 /// commits and reports the commit as `sha`. Errors exit 2.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
@@ -47,13 +47,21 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         std.sys.write_text(args[1], readme)?
         std.sys.Stdio.eprintln("blood-update: ${args[0]} and ${args[1]} are at $tag ($rev)")
         if commit {
-            update.nix(["flake", "update", "blood-nightly", "blood-head"])?
+            update.nix(["flake", "update", "blood-nightly"])?
             if update.run("git", ["status", "--porcelain"])?.trim().len() == 0 {
                 std.sys.Stdio.eprintln("blood-update: nothing changed")
                 return 0
             }
-            let nightly = update.nix(["eval", "--raw", ".#blood-nightly.version"])?
-            update.run("git", ["commit", "-qam", "blood $version; blood-nightly and blood-head $nightly"])?
+            // blood-nightly is optional: when it does not evaluate, say so and commit anyway.
+            let nightly = try {
+                update.nix(["eval", "--raw", ".#blood-nightly.version"])?
+            } catch {
+                Failed { why } => {
+                    std.sys.Stdio.eprintln("blood-update: warning: blood-nightly does not evaluate: $why")
+                    "(does not evaluate)"
+                }
+            }
+            update.run("git", ["commit", "-qam", "blood $version; blood-nightly $nightly"])?
             update.output("sha", update.run("git", ["rev-parse", "HEAD"])?.trim())?
         }
         0

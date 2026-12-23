@@ -1,22 +1,5 @@
 {
   "nodes": {
-    "blood-head": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797996269,
-        "narHash": "sha256-LjnV8iYia4mhyqvWGI1PHfLb35iCjsHiRlSHfTpe2/U=",
-        "owner": "anomalyco",
-        "repo": "blood",
-        "rev": "8b8b8bfc0129115ab6fbaa7ec587eb6b0d24a36d",
-        "type": "github"
-      },
-      "original": {
-        "owner": "anomalyco",
-        "ref": "dev",
-        "repo": "blood",
-        "type": "github"
-      }
-    },
     "blood-nightly": {
       "flake": false,
       "locked": {
@@ -68,7 +51,6 @@
     },
     "root": {
       "inputs": {
-        "blood-head": "blood-head",
         "blood-nightly": "blood-nightly",
         "flake-compat": "flake-compat",
         "nixpkgs": "nixpkgs"

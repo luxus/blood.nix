@@ -113,7 +113,6 @@ hash is needed.
 |---|---|---|
 | `blood` | the latest Anomaly release | yes |
 | `blood-nightly` | Blood's `dev` branch, moved daily | when it builds and passes its checks |
-| `blood-head` | Blood's `dev` branch, moved daily; use `--override-input blood-head github:anomalyco/blood/dev` for the newest commit | no |
 
 `buildBloodPackage` uses `blood` and takes `.Blood` packages from its source. To build with the
 nightly, use `buildBloodPackage.override { blood = blood-nightly; }`.

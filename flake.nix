@@ -3,12 +3,8 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    # Blood's default branch. The daily update moves both; only blood-nightly is cached.
+    # Blood's default branch, moved by the daily update.
     blood-nightly = {
-      url = "github:anomalyco/blood/dev";
-      flake = false;
-    };
-    blood-head = {
       url = "github:anomalyco/blood/dev";
       flake = false;
     };
@@ -31,7 +27,6 @@
       self,
       nixpkgs,
       blood-nightly,
-      blood-head,
       ...
     }:
     let
@@ -60,7 +55,7 @@
 
       # Built and reported, but never blocks: Blood's dev branch.
       optional = pkgs: {
-        inherit (pkgs) blood-nightly blood-head;
+        inherit (pkgs) blood-nightly;
         blood-nightly-hello = pkgs.blood-nightly.tests.hello;
       };
     in
@@ -68,10 +63,6 @@
       overlays.default = final: _prev: {
         blood = final.callPackage ./packages/blood/package.nix { };
         blood-nightly = final.callPackage ./packages/blood/package.nix { unstable = blood-nightly; };
-        blood-head = final.callPackage ./packages/blood/package.nix {
-          unstable = blood-head;
-          pname = "blood-head";
-        };
         buildBloodPackage = final.callPackage ./lib/build-blood-package { };
       };
 
@@ -83,7 +74,6 @@
         inherit (pkgs)
           blood
           blood-nightly
-          blood-head
           ;
         default = pkgs.blood;
       });
