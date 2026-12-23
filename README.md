@@ -101,7 +101,7 @@ hash is needed.
 
 ## `blood`
 
-- Current version: 0.0.19
+- Current version: 0.0.20
 - Platforms: `aarch64-darwin`, `aarch64-linux`, `x86_64-linux`. No Intel macOS: Anomaly ships no
   binary there to start the build from.
 - Prebuilt builds come from https://sakompella.cachix.org, which the flake offers as a substituter.
