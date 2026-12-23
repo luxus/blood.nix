@@ -234,16 +234,17 @@ let
         caps = map (c: c.variant) d.caps;
       };
 in
-{
+rec {
   inherit isCommit;
 
   # The entries of a package.lock, with every field and Blood's defaults filled in.
-  read =
-    file:
+  read = file: readText (baseNameOf (toString file)) (builtins.readFile file);
+
+  # The same for the text of a lock; `name` is used in messages.
+  readText =
+    name: text:
     let
-      name = baseNameOf (toString file);
-      lock = parse name (builtins.readFile file);
-      checked = checkRecord name "Lock" lock;
+      checked = checkRecord name "Lock" (parse name text);
     in
     if (checked.schema_version or 1) != 1 then
       throw "${name}: schema_version ${toString checked.schema_version} is not supported"

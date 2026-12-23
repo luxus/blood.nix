@@ -16,7 +16,7 @@ let
   canRead =
     text:
     let
-      entries = lockReader.read (builtins.toFile "package.lock" text);
+      entries = lockReader.readText "package.lock" text;
     in
     (builtins.tryEval (builtins.deepSeq entries true)).success;
   pin = ''hash: "blake3:${lib.strings.replicate 64 "0"}"'';
@@ -118,9 +118,7 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
           pname = "stale";
           version = "0";
           src = ./hello;
-          lockFile = builtins.toFile "package.lock" ''
-            Lock { deps: [LockedDep { name: "csv", url: "https://github.com/anomalyco/blood.git", commit: "${lib.strings.replicate 40 "1"}", path: "pkg/csv", ${pin} }] }
-          '';
+          lockFile = ./other-blood-commit.lock;
         };
       in
       assert !(builtins.tryEval stale.drvPath).success;
