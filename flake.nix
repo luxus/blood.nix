@@ -126,6 +126,12 @@
               blood-tools-status = pkgs.blood-apps.blood-tools.tests.status;
             }
           );
+        }
+        # Diverse double-compiling takes about 1.5 hours; workflows/ddc.yml runs it.
+        // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          ddc = pkgs.callPackage ./packages/blood/tests/ddc.nix { aarch64 = pkgsFor.aarch64-linux; };
+        }
+        // {
           # Bodies for Cachix's pin API. Every release stays; only the latest nightly does.
           pins = {
             blood = builtins.toJSON {

@@ -1,0 +1,42 @@
+name: ddc
+
+# Diverse double-compiling of the release compiler (packages/blood/tests/ddc.nix): the arm64
+# Linux release binary, under QEMU, must lead to the same compiler as the x86_64 one. About 1.5
+# hours and 10 GB of memory, so it runs by hand, after a push to main that changes the release,
+# and after update.yml promotes a new release, which starts no push workflow. It never blocks.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [packages/blood/hashes.json]
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ddc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            allow-import-from-derivation = false
+            extra-substituters = https://sakompella.cachix.org
+            extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
+            max-jobs = 1
+      - run: nix build .#ci.ddc -L
