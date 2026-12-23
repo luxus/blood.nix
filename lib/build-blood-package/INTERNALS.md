@@ -134,6 +134,10 @@ makes the `tampered-tree` check fail.
 
 ## When a Blood upgrade breaks it
 
+The fixtures in `tests/` lock `.Blood` packages to one Blood commit. The daily update
+(`blood-update --commit`) locks them again with the new release's own binary, so the candidate
+commit moves them together with `blood`.
+
 Symptoms: an offline build stops with "missing or invalid package provenance receipt", "release
 tag receipt", "run blood pkg fetch" or "path cannot be verified", or the oracle prints
 differences.

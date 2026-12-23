@@ -219,6 +219,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   nativeInstallCheckInputs = [ versionCheckHook ];
 
   passthru = {
+    # The release build that compiles this one. The update tool locks test fixtures with it.
+    inherit seed;
     tests.hello = callPackage ./tests/hello.nix { blood = finalAttrs.finalPackage; };
     # The compiler built by this compiler builds itself again, to the same bytes. Not a flake
     # check, because it builds the compiler twice more: run it by hand after a Blood upgrade.
