@@ -14,3 +14,13 @@ test "sum_for fails on a missing archive" {
 test "tag_of reads the release tag" {
     assert update.tag_of("{\"id\": 1, \"tag_name\": \"v0.0.19\"}")? == "v0.0.19"
 }
+
+test "with_version replaces the rest of the version line" {
+    let readme = "# blood.nix\n\n- Current version: 0.0.18\n- Other line\n"
+    assert update.with_version(readme, "0.0.19")? == "# blood.nix\n\n- Current version: 0.0.19\n- Other line\n"
+}
+
+test "with_version fails without a version line" {
+    let missing = try { update.with_version("# blood.nix\n", "0.0.19")?; false } catch { update.Failed { .. } => true }
+    assert missing
+}

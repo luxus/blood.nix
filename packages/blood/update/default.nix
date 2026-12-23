@@ -41,7 +41,7 @@ stdenvNoCC.mkDerivation {
           nix
         ]
       } \
-      --add-flags "packages/blood/hashes.json ${
+      --add-flags "packages/blood/hashes.json README.md ${
         toString (lib.mapAttrsToList (system: archive: "${system}=${archive}") archives)
       }"
     runHook postInstall

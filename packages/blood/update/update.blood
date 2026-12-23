@@ -3,11 +3,12 @@ namespace update
 /// A step that could not finish, with the reason to print.
 pub struct Failed { why: str }
 
-/// `blood-update HASHES_JSON SYSTEM=ARCHIVE...`: write the latest Blood release to HASHES_JSON.
+/// `blood-update HASHES_JSON README SYSTEM=ARCHIVE...`: write the latest Blood release to
+/// HASHES_JSON and its version to the `Current version: ` line of README.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
-    if args.len() < 2 {
-        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON SYSTEM=ARCHIVE...")
+    if args.len() < 3 {
+        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON README SYSTEM=ARCHIVE...")
         return 2
     }
     try {
@@ -16,14 +17,20 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         let sums = update.fetch("https://github.com/anomalyco/blood/releases/download/$tag/SHA256SUMS.txt", "*/*")?
         let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
         let hashes: Vec<(str, str)> = []
-        for pair in args[1..] {
+        for pair in args[2..] {
             let at = pair.find("=") catch { NotFound => fail Failed { why: "expected SYSTEM=ARCHIVE, got $pair" } }
             let file = "blood-$version-${pair[at + 1..]}.tar.gz"
             hashes.push((pair[..at].clone(), update.sri(update.sum_for(sums, file)?)?))
         }
         let source = update.source_hash(rev)?
+        let readme = std.sys.Fs.read_text(args[1]) catch {
+            std.Malformed { .. } => fail Failed { why: "${args[1]} is not UTF-8" }
+            _ => ?
+        }
+        let readme = update.with_version(readme, version)?
         std.sys.write_text(args[0], update.render(version, rev, source, hashes))?
-        std.sys.Stdio.eprintln("blood-update: ${args[0]} is at $tag ($rev)")
+        std.sys.write_text(args[1], readme)?
+        std.sys.Stdio.eprintln("blood-update: ${args[0]} and ${args[1]} are at $tag ($rev)")
         0
     } catch {
         Failed { why } => {
@@ -84,6 +91,18 @@ fn source_hash(rev: str) -> str needs { std.sys.Process } fails { Failed } {
     std.json.Cursor.new(out).field("hash")?.as_str()? catch {
         std.json.Bad { .. } => fail Failed { why: "nix flake prefetch printed no hash" }
     }
+}
+
+/// `readme` with the rest of its `Current version: ` line replaced by `version`.
+pub fn with_version(readme: str, version: str) -> str fails { Failed } {
+    let marker = "Current version: "
+    let at = readme.find(marker) catch { NotFound => fail Failed { why: "the README has no '$marker' line" } }
+    let start = at + marker.len()
+    let end = readme.find_from("\n", start) ?? readme.len()
+    let out = readme[..start].clone()
+    out.push(version)
+    out.push(readme[end..])
+    out
 }
 
 /// The text of hashes.json.
