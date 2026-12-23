@@ -40,10 +40,14 @@
         default = pkgs.mkShellNoCC { packages = [ pkgs.blood ]; };
       });
 
-      checks = eachSystem (pkgs: {
-        hello = pkgs.callPackage ./checks/hello.nix { };
-        update-tool = pkgs.blood.updateScript;
-      });
+      checks = eachSystem (
+        pkgs:
+        {
+          hello = pkgs.callPackage ./checks/hello.nix { };
+          update-tool = pkgs.blood.updateScript;
+        }
+        // import ./blood2nix/tests { inherit pkgs; }
+      );
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
     };
