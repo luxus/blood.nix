@@ -4,6 +4,7 @@
   makeBinaryWrapper,
   blood,
   curl,
+  git,
   nix,
   archives,
 }:
@@ -38,6 +39,7 @@ stdenvNoCC.mkDerivation {
       --suffix PATH : ${
         lib.makeBinPath [
           curl
+          git
           nix
         ]
       } \
