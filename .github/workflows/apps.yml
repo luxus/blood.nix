@@ -1,0 +1,62 @@
+name: apps
+
+# Optional: blood-apps (`ci.apps`, without casket, which is unfree) on all three systems, after
+# each passing build of a push to main and after update.yml promotes a commit, which starts no
+# push workflow. A failure is a warning; it blocks nothing and pushes nothing.
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apps:
+    # A workflow_run counts only for a passing build of a push to this repository's main.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: x86_64-linux
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+          - os: macos-15
+            system: aarch64-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            allow-import-from-derivation = false
+            extra-substituters = https://sakompella.cachix.org
+            extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
+            max-jobs = 1
+      - id: apps
+        continue-on-error: true
+        run: nix build .#ci.apps -L --keep-going
+      - if: steps.apps.outcome == 'failure'
+        run: echo "::warning title=blood-apps failed on ${{ matrix.system }}::Some of blood-apps did not build or pass their tests; the log of the previous step names them."

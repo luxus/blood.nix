@@ -110,12 +110,22 @@
 
       checks = eachSystem required;
 
-      # For CI: `nix build .#ci.required` and `nix build .#ci.optional`.
+      # For CI: `nix build .#ci.required`, `.#ci.optional` and `.#ci.apps`.
       legacyPackages = eachSystem (pkgs: {
         inherit (pkgs) blood-apps;
         ci = {
           required = pkgs.linkFarm "required" ({ inherit (pkgs) blood; } // required pkgs);
           optional = pkgs.linkFarm "optional" (optional pkgs);
+          # Built by apps.yml; casket is unfree.
+          apps = pkgs.linkFarm "apps" (
+            removeAttrs pkgs.blood-apps [
+              "recurseForDerivations"
+              "casket"
+            ]
+            // {
+              blood-tools-status = pkgs.blood-apps.blood-tools.tests.status;
+            }
+          );
           # Bodies for Cachix's pin API. Every release stays; only the latest nightly does.
           pins = {
             blood = builtins.toJSON {

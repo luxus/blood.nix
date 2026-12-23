@@ -106,3 +106,12 @@ jobs:
           fetch-depth: 0
       # Without --force, git refuses anything but a fast-forward.
       - run: git push origin ${{ needs.stage.outputs.sha }}:refs/heads/main
+
+  # Optional: blood-apps at the promoted commit. A failure is only a warning.
+  apps:
+    needs: [stage, promote]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/apps.yml
+    with:
+      ref: ${{ needs.stage.outputs.sha }}
