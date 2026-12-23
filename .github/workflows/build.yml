@@ -38,6 +38,8 @@ jobs:
           name: sakompella
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: true
+      # default.nix (flake-compat) gives non-flake Nix the same derivation.
+      - run: test "$(nix-instantiate -A packages.${{ matrix.system }}.blood)" = "$(nix eval --raw .#blood.drvPath)"
       - run: nix build .#blood .#blood-nightly -L
       - run: nix flake check -L
       - if: github.event_name != 'pull_request'

@@ -13,6 +13,11 @@
       url = "github:anomalyco/blood/dev";
       flake = false;
     };
+    # For default.nix and shell.nix.
+    flake-compat = {
+      url = "github:NixOS/flake-compat";
+      flake = false;
+    };
   };
 
   nixConfig = {
@@ -28,6 +33,7 @@
       nixpkgs,
       blood-nightly,
       blood-head,
+      ...
     }:
     let
       systems = [

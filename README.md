@@ -20,6 +20,9 @@ Open a shell with `blood`:
 nix develop github:sakompella/blood.nix
 ```
 
+Without flakes, from a checkout, `nix-build -A packages.x86_64-linux.blood` builds `blood` and
+`nix-shell` opens the same shell.
+
 The overlay adds `blood` and `buildBloodPackage` to nixpkgs:
 
 ```nix
