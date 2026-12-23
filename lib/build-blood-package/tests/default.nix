@@ -85,23 +85,20 @@ lib.mapAttrs' (name: lib.nameValuePair "buildBloodPackage-${name}") (
 
     # Blood hashes each tree again and refuses the changed one.
     tampered-tree =
-      (buildTampered {
-        pname = "tampered-tree";
-        version = "0";
-        src = ./external;
-        doCheck = false;
-      }).overrideAttrs
+      pkgs.runCommand "tampered-tree"
         {
-          buildPhase = ''
-            if blood build app.main -o "$TMPDIR/program" 2> err; then
-              echo "Blood accepted a changed package tree" >&2
-              exit 1
-            fi
-            cat err
-            grep -F "hash mismatch" err
-          '';
-          installPhase = "touch $out";
-        };
+          failed = pkgs.testers.testBuildFailure (buildTampered {
+            pname = "tampered-tree";
+            version = "0";
+            src = ./external;
+            entry = "app.main";
+            doCheck = false;
+          });
+        }
+        ''
+          grep -F "hash mismatch" $failed/testBuildFailure.log
+          touch $out
+        '';
 
     lock-reader =
       assert canRead "Lock { deps: [] } // a comment";
@@ -113,6 +110,32 @@ lib.mapAttrs' (name: lib.nameValuePair "buildBloodPackage-${name}") (
       assert !canRead ''Lock { deps: [LockedDep { name: "a", ${pin} }] }'';
       assert !canRead "Lock { schema_version: 2, deps: [] }";
       assert !canRead ''Lock { _tag: "Lock", record: "Lock", fields: [], deps: [] }'';
+      pkgs.emptyFile;
+
+    # A src that a derivation builds: no package.lock is read, so no import-from-derivation.
+    src-in-derivation = buildBloodPackage {
+      pname = "hello";
+      version = "0";
+      src = "${pkgs.runCommand "hello-tree" { } "mkdir $out; cp -R ${./hello} $out/hello"}/hello";
+    };
+
+    # A lockFile that a derivation builds, one that does not exist, and a lock path that leaves
+    # its repository stop the evaluation.
+    bad-lock-files =
+      let
+        fails = lockFile: !(builtins.tryEval (hello lockFile).drvPath).success;
+        hello =
+          lockFile:
+          buildBloodPackage {
+            pname = "hello";
+            version = "0";
+            src = ./hello;
+            inherit lockFile;
+          };
+      in
+      assert fails (pkgs.writeText "package.lock" "Lock { deps: [] }");
+      assert fails ./missing.lock;
+      assert fails ./escaping-path.lock;
       pkgs.emptyFile;
 
     # A `.Blood` package locked to another Blood commit stops the evaluation.

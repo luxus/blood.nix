@@ -16,7 +16,10 @@ For people who change `buildBloodPackage`. Line numbers refer to the Blood sourc
 ## Reading package.lock
 
 The lock must be read during evaluation, so that each entry can become a fetch. Running Blood for
-this would be import-from-derivation, so `lock.nix` parses the file in Nix.
+this would be import-from-derivation, so `lock.nix` parses the file in Nix. For the same reason
+the lock is never read from a derivation's output: `builtBy` looks at the string context of `src`
+and `lockFile`. A `src` that a derivation builds is not searched for package.lock (the build stops
+if it has one), and such a `lockFile` stops the evaluation.
 
 package.lock is a Blood data value (`parse_package_lock`, `compiler/drive_core/workspace/lock.blood:180`).
 `lock.nix` splits it into tokens with one regular expression, parses the tokens recursively, and
@@ -31,9 +34,10 @@ then checks the result against the schema in `lock.blood:28-48` and `:122-177`:
 - The parser keeps the record name apart from the fields, so any field name that Blood does not
   know is refused, including `_tag`, `record` and `fields`.
 
-These are the shape checks of `lock_dep_value` and `parse_package_lock`. Blood's other checks
-(valid Git ref names, a confined `path`, known capability names, no duplicate names, the form of
-`root_digest`) are not repeated here; Blood makes them when it reads the lock during the build.
+These are the shape checks of `lock_dep_value` and `parse_package_lock`. `treeOf` also refuses a
+`path` that is absolute or has a `..` part, before it uses the path. Blood's other checks (valid
+Git ref names, known capability names, no duplicate names, the form of `root_digest`) are not
+repeated here; Blood makes them when it reads the lock during the build.
 `lock.nix` may refuse spellings that Blood's data syntax allows but its lock writer never uses,
 such as raw strings, `\u{..}` escapes or a `\0` escape (Nix strings cannot hold a NUL byte).
 
@@ -89,7 +93,10 @@ Blood's fetcher writes three more things that the cache leaves out: `git/` (its 
 workspace.blood and matters only for a load that fails anyway.
 
 Writing receipts is our decision, not Blood's: in Blood only the fetcher writes them. They are
-sound here because Nix fetched the tree at the locked commit and Blood still hashes each tree. The
+sound here because Nix fetched the tree at the locked commit and Blood still hashes each tree.
+What is checked: the commit (Nix fetches exactly it) and the tree (Blood compares its BLAKE3 hash
+with the lock). What is taken from the lock without a check: that `ref` names a tag pointing at
+that commit (the `.tag-` receipt), and which repository member a name is (the `.ws-` receipt). The
 path in a `.ws-` receipt comes from the lock. Blood's fetcher instead looks the name up in the
 repository's workspace.blood, but Blood also checks that the package at that path has the locked
 name (`locked_cache.blood:424-425`).

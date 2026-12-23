@@ -11,6 +11,14 @@ let
   # `.Blood` dependencies are locked to this URL.
   officialUrl = "https://github.com/anomalyco/blood.git";
 
+  # Whether `x` (a path, a string or a derivation) refers to a derivation's output. A store path
+  # that Nix copied from a file has no such context and can be read during evaluation.
+  builtBy =
+    x:
+    lib.any (c: c ? outputs || c.allOutputs or false) (
+      lib.attrValues (builtins.getContext (toString x))
+    );
+
   # The folder of a package.lock entry at its locked commit.
   treeOf =
     e:
@@ -43,7 +51,13 @@ let
             // (if e.ref != "" then { inherit (e) ref; } else { allRefs = true; })
           );
     in
-    if e.path == "" then "${repo}" else "${repo}/${e.path}";
+    if e.path == "" then
+      "${repo}"
+    # As Blood requires before it fetches (`lock.blood:170-175`).
+    else if lib.hasPrefix "/" e.path || lib.elem ".." (lib.splitString "/" e.path) then
+      throw "package.lock: ${e.name} has the path ${e.path}, which leaves its repository"
+    else
+      "${repo}/${e.path}";
 
   # The trees and receipts that `blood pkg fetch` would put in $BLOOD_PKG_CACHE.
   pkgCacheFor =
@@ -94,8 +108,14 @@ let
       mainProgram = meta.mainProgram or pname;
       lockPath =
         if lockFile != null then
-          lockFile
-        else if lib.isDerivation src then
+          if builtBy lockFile then
+            throw "buildBloodPackage: lockFile ${toString lockFile} is built by a derivation, and reading it would be import-from-derivation; pass a package.lock from your own tree"
+          else if !builtins.pathExists lockFile then
+            throw "buildBloodPackage: lockFile ${toString lockFile} does not exist"
+          else
+            lockFile
+        # Nix cannot look into a src that a derivation builds without import-from-derivation.
+        else if builtBy src then
           null
         else if builtins.isPath src then
           src + "/package.lock"

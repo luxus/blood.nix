@@ -1,0 +1,11 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "casket"
+      url: "https://github.com/anomalyco/casket.git"
+      commit: "ab444a57ded3265a553c52e5222f91f27db15c7e"
+      hash: "blake3:bc5c94214b271cd77cf142826f64f5281434f0834bf23df9086445d0c1af8251"
+      path: "lib/../.."
+    }
+  ]
+}
