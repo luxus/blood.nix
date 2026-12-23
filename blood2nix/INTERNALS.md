@@ -28,6 +28,14 @@ then checks the result against the schema in `lock.blood:28-48` and `:122-177`:
   as in Blood (`lock.blood:146-154`).
 - Strings may contain the escapes `\\ \" \n \r \t` and `$$`. Anything else, such as a single `$`
   or an unknown field, stops the evaluation with the file name and the problem.
+- The parser keeps the record name apart from the fields, so any field name that Blood does not
+  know is refused, including `_tag`, `record` and `fields`.
+
+These are the shape checks of `lock_dep_value` and `parse_package_lock`. Blood's other checks
+(valid Git ref names, a confined `path`, known capability names, no duplicate names, the form of
+`root_digest`) are not repeated here; Blood makes them when it reads the lock during the build.
+`lock.nix` may refuse spellings that Blood's data syntax allows but its lock writer never uses,
+such as raw strings, `\u{..}` escapes or a `\0` escape (Nix strings cannot hold a NUL byte).
 
 Blood writes the lock in one form (`render_package_lock`, `lock.blood:261-287`): commas are
 optional and a field holding its default value is left out.

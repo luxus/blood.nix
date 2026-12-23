@@ -119,8 +119,9 @@ let
         tag: i: fields:
         if at i == "}" then
           {
-            value = fields // {
-              _tag = tag;
+            value = {
+              record = tag;
+              inherit fields;
             };
             next = i + 1;
           }
@@ -175,19 +176,23 @@ let
     bool = builtins.isBool;
     strings = v: isList v && lib.all isString v;
     variants = v: isList v && lib.all (c: c ? variant) v;
-    deps = v: isList v && lib.all (d: d._tag or null == "LockedDep") v;
+    deps = v: isList v && lib.all (d: d.record or null == "LockedDep") v;
   };
 
+  # The fields of `value`, which must be `tag { .. }` with the fields and types of `types.${tag}`.
   checkRecord =
-    file: tag: r:
+    file: tag: value:
     let
       fieldType = types.${tag};
+      inherit (value) fields;
       bad = lib.findFirst (
-        name: name != "_tag" && !(fieldType ? ${name} && isType.${fieldType.${name}} r.${name})
-      ) null (builtins.attrNames r);
+        name: !(fieldType ? ${name} && isType.${fieldType.${name}} fields.${name})
+      ) null (builtins.attrNames fields);
     in
-    if bad == null then
-      r
+    if value.record or null != tag then
+      throw "${file}: expected `${tag} { .. }`"
+    else if bad == null then
+      fields
     else if !(fieldType ? ${bad}) then
       throw "${file}: ${tag} has no field `${bad}`"
     else
@@ -223,7 +228,7 @@ let
     else if d.rev == "" && d.commit == "" then
       throw "${label} needs `rev` or `commit`"
     else
-      removeAttrs d [ "_tag" ]
+      d
       // {
         rev = if d.rev != "" then d.rev else d.commit;
         caps = map (c: c.variant) d.caps;
@@ -238,11 +243,7 @@ in
     let
       name = baseNameOf (toString file);
       lock = parse name (builtins.readFile file);
-      checked =
-        if lock._tag or null != "Lock" then
-          throw "${name}: expected `Lock { .. }`"
-        else
-          checkRecord name "Lock" lock;
+      checked = checkRecord name "Lock" lock;
     in
     if (checked.schema_version or 1) != 1 then
       throw "${name}: schema_version ${toString checked.schema_version} is not supported"

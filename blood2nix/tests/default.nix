@@ -108,6 +108,7 @@ lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
       assert !canRead ''Lock { deps: [LockedDep { name: "a", rev: "main", ${pin}, extra: true }] }'';
       assert !canRead ''Lock { deps: [LockedDep { name: "a", ${pin} }] }'';
       assert !canRead "Lock { schema_version: 2, deps: [] }";
+      assert !canRead ''Lock { _tag: "Lock", record: "Lock", fields: [], deps: [] }'';
       pkgs.emptyFile;
 
     # A `.Blood` package locked to another Blood commit stops the evaluation.
