@@ -40,3 +40,33 @@ test "allowed names what --commit may change" {
     assert !update.allowed("packages/blood/update/update.blood", h, "README.md")
     assert !update.allowed(".github/workflows/update.yml", h, "README.md")
 }
+
+fn lock_sample() -> str { "{\n  \"nodes\": {\n    \"blood-nightly\": {\n      \"flake\": false,\n      \"locked\": {\n        \"lastModified\": 1797996269,\n        \"narHash\": \"sha256-A=\",\n        \"owner\": \"anomalyco\",\n        \"repo\": \"blood\",\n        \"rev\": \"8b8b8bfc0129115ab6fbaa7ec587eb6b0d24a36d\",\n        \"type\": \"github\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"lastModified\": 1797493581,\n        \"narHash\": \"sha256-B=\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\",\n        \"rev\": \"1e69be93f90631933f1b6cb823bc985c152d2575\",\n        \"type\": \"github\"\n      }\n    }\n  }\n}\n" }
+
+test "lock_change_ok lets blood-nightly move" {
+    assert update.lock_change_ok(update.lock_sample(), "{\n  \"nodes\": {\n    \"blood-nightly\": {\n      \"flake\": false,\n      \"locked\": {\n        \"lastModified\": 1798000000,\n        \"narHash\": \"sha256-C=\",\n        \"owner\": \"anomalyco\",\n        \"repo\": \"blood\",\n        \"rev\": \"9c9c000000000000000000000000000000000000\",\n        \"type\": \"github\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"lastModified\": 1797493581,\n        \"narHash\": \"sha256-B=\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\",\n        \"rev\": \"1e69be93f90631933f1b6cb823bc985c152d2575\",\n        \"type\": \"github\"\n      }\n    }\n  }\n}\n")
+    assert update.lock_change_ok(update.lock_sample(), update.lock_sample())
+}
+
+test "lock_change_ok refuses a moved nixpkgs" {
+    assert !update.lock_change_ok(update.lock_sample(), "{\n  \"nodes\": {\n    \"blood-nightly\": {\n      \"flake\": false,\n      \"locked\": {\n        \"lastModified\": 1797996269,\n        \"narHash\": \"sha256-A=\",\n        \"owner\": \"anomalyco\",\n        \"repo\": \"blood\",\n        \"rev\": \"8b8b8bfc0129115ab6fbaa7ec587eb6b0d24a36d\",\n        \"type\": \"github\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"lastModified\": 1797493581,\n        \"narHash\": \"sha256-D=\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\",\n        \"rev\": \"deadbeef00000000000000000000000000000000\",\n        \"type\": \"github\"\n      }\n    }\n  }\n}\n")
+}
+
+test "lock_change_ok refuses a blood-nightly from another owner" {
+    assert !update.lock_change_ok(update.lock_sample(), "{\n  \"nodes\": {\n    \"blood-nightly\": {\n      \"flake\": false,\n      \"locked\": {\n        \"lastModified\": 1798000000,\n        \"narHash\": \"sha256-C=\",\n        \"owner\": \"attacker\",\n        \"repo\": \"blood\",\n        \"rev\": \"9c9c000000000000000000000000000000000000\",\n        \"type\": \"github\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"lastModified\": 1797493581,\n        \"narHash\": \"sha256-B=\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\",\n        \"rev\": \"1e69be93f90631933f1b6cb823bc985c152d2575\",\n        \"type\": \"github\"\n      }\n    }\n  }\n}\n")
+}
+
+test "lock_change_ok refuses other keys and added lines" {
+    assert !update.lock_change_ok(update.lock_sample(), "{\n  \"nodes\": {\n    \"blood-nightly\": {\n      \"flake\": true,\n      \"locked\": {\n        \"lastModified\": 1797996269,\n        \"narHash\": \"sha256-A=\",\n        \"owner\": \"anomalyco\",\n        \"repo\": \"blood\",\n        \"rev\": \"8b8b8bfc0129115ab6fbaa7ec587eb6b0d24a36d\",\n        \"type\": \"github\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"lastModified\": 1797493581,\n        \"narHash\": \"sha256-B=\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\",\n        \"rev\": \"1e69be93f90631933f1b6cb823bc985c152d2575\",\n        \"type\": \"github\"\n      }\n    }\n  }\n}\n")
+    assert !update.lock_change_ok(update.lock_sample(), "${update.lock_sample()}\n")
+}
+
+test "plain_version takes only a release version" {
+    assert update.plain_version("0.0.19")
+    assert update.plain_version("1.20.300")
+    assert !update.plain_version("0.0")
+    assert !update.plain_version("0.0.19-rc1")
+    assert !update.plain_version("0.0.19\n- evil")
+    assert !update.plain_version("v0.0.19")
+    assert !update.plain_version("0..19")
+}

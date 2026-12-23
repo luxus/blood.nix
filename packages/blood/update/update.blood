@@ -125,26 +125,93 @@ pub fn allowed(path: str, hashes_json: str, readme: str) -> bool {
         || (path.starts_with("lib/build-blood-package/tests/") && path.ends_with("/package.lock"))
 }
 
-/// Commits `patch` if it only changes files that `allowed` names, creates, deletes or renames
-/// none and changes no file mode, and changes no README line but the version line.
-fn apply(patch: str, hashes_json: str, readme: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Failed, std.sys.IoError } {
-    let summary = update.run("git", ["apply", "--summary", patch.clone()])?.trim()
-    if summary.len() > 0 { fail Failed { why: "$patch does more than change files: $summary" } }
-    for line in update.run("git", ["apply", "--numstat", patch.clone()])?.lines() {
-        let parts = line.split("\t")
-        if parts.len() != 3 || parts[0] == "-" || !update.allowed(parts[2], hashes_json, readme) {
-            fail Failed { why: "$patch changes something it may not: $line" }
+/// Whether flake.lock `after` differs from `before` only in the `rev`, `narHash` and
+/// `lastModified` lines of the blood-nightly node, so that it still comes from
+/// github:anomalyco/blood and no other input moves. Nix writes one key per line.
+pub fn lock_change_ok(before: str, after: str) -> bool {
+    let old = before.split("\n")
+    let new = after.split("\n")
+    if old.len() != new.len() { return false }
+    let node = ""
+    for i in 0..old.len() {
+        if old[i].starts_with("    \"") && old[i].ends_with("\": {") { node = old[i].trim().clone() }
+        if old[i] != new[i] {
+            let key = update.lock_key(old[i])
+            if node != "\"blood-nightly\": {" || key.len() == 0 || update.lock_key(new[i]) != key { return false }
         }
     }
-    let before = update.read(readme)?
+    true
+}
+
+/// `rev`, `narHash` or `lastModified` for a flake.lock line with that key, otherwise "".
+fn lock_key(line: str) -> str {
+    let t = line.trim()
+    for key in ["rev", "narHash", "lastModified"] {
+        if t.starts_with("\"$key\": ") { return key.clone() }
+    }
+    ""
+}
+
+/// Commits `patch` with `git am` and keeps the commit only if it is one new child of the commit
+/// before it that changes only files that `allowed` names, creates, deletes or renames none and
+/// changes no file mode, sets a plain release version, changes no README line but the version
+/// line, and changes flake.lock only as `lock_change_ok` allows. The checks read the commit
+/// itself, not the patch.
+fn apply(patch: str, hashes_json: str, readme: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Failed, std.sys.IoError } {
+    let base = update.run("git", ["rev-parse", "HEAD"])?.trim()
+    let readme_before = update.read(readme)?
+    let lock_before = update.read("flake.lock")?
     update.run("git", ["am", "-q", patch.clone()])?
-    if update.read(readme)? != update.with_version(before, update.version_of(update.read(hashes_json)?)?)? {
-        update.run("git", ["reset", "-q", "--hard", "HEAD~1"])?
-        fail Failed { why: "$patch changes $readme beyond its version line" }
+    let why = try {
+        update.check_commit(base, hashes_json, readme, readme_before, lock_before)?
+        ""
+    } catch {
+        Failed { why } => why
+        std.sys.IoError { kind, path } => "$path: ${kind.message()}"
+    }
+    if why.len() > 0 {
+        update.run("git", ["reset", "-q", "--hard", base])?
+        fail Failed { why: "$patch: $why" }
     }
     let sha = update.run("git", ["rev-parse", "HEAD"])?.trim()
     std.sys.Stdio.eprintln("blood-update: committed $patch as $sha")
     update.output("sha", sha)?
+}
+
+/// Fails unless HEAD is the one commit on top of `base` that `apply` describes.
+fn check_commit(base: str, hashes_json: str, readme: str, readme_before: str, lock_before: str) needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError } {
+    if update.run("git", ["rev-parse", "HEAD~1"])?.trim() != base || update.run("git", ["rev-list", "--count", "$base..HEAD"])?.trim() != "1" {
+        fail Failed { why: "it is not one commit on top of $base" }
+    }
+    let summary = update.run("git", ["diff", "--summary", base.clone(), "HEAD"])?.trim()
+    if summary.len() > 0 { fail Failed { why: "it does more than change files: $summary" } }
+    for line in update.run("git", ["diff", "--numstat", base.clone(), "HEAD"])?.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 || parts[0] == "-" || !update.allowed(parts[2], hashes_json, readme) {
+            fail Failed { why: "it changes something it may not: $line" }
+        }
+    }
+    let version = update.version_of(update.read(hashes_json)?)?
+    if !update.plain_version(version) { fail Failed { why: "$hashes_json has the version '$version'" } }
+    if update.read(readme)? != update.with_version(readme_before, version)? {
+        fail Failed { why: "it changes $readme beyond its version line" }
+    }
+    if !update.lock_change_ok(lock_before, update.read("flake.lock")?) {
+        fail Failed { why: "it changes flake.lock beyond blood-nightly's rev, narHash and lastModified" }
+    }
+}
+
+/// Whether `v` is a release version such as 0.0.19: three dot-separated runs of digits.
+pub fn plain_version(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len() != 3 { return false }
+    for p in parts {
+        if p.len() == 0 || p.len() > 9 { return false }
+        for i in 0..p.len() {
+            if !std.text.contains("0123456789", p[i..i + 1]) { return false }
+        }
+    }
+    true
 }
 
 /// Runs `blood pkg lock` of `seed`, an official release build, in each tracked directory whose
