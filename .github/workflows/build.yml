@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail, so that a failed command in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # nixfmt in nixpkgs' style, through treefmt (the flake's formatter).
   format:
@@ -74,9 +79,9 @@ jobs:
         continue-on-error: true
         run: nix build .#ci.optional -L --keep-going
       # Only main publishes, and only what passed. Each system pushes before the others are
-      # done; that is safe because a cached path is used only once main points to it, main
-      # moves only after every required job passes, and the paths stay unpinned (so garbage
-      # collection can remove them) until the publish job pins them.
+      # done, by decision: a cached path is usable only by someone who knows its store hash,
+      # and nothing points at it until main moves, after every required job passed. It stays
+      # unpinned (garbage collection can remove it) until the publish job pins it.
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: nix build --no-link --print-out-paths .#blood | nix run --inputs-from . nixpkgs#cachix -- push sakompella
         env:
