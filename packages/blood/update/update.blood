@@ -3,24 +3,31 @@ namespace update
 /// A step that could not finish, with the reason to print.
 pub struct Failed { why: str }
 
-/// `blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check | --commit]`
+/// `blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check | --commit | --apply=PATCH]`
 ///
 /// Without a flag, write the latest Blood release to HASHES_JSON and its version to the
 /// `Current version: ` line of README. `--check` writes nothing and reports whether a newer
 /// release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
 /// `--commit` also locks the test fixtures that use Blood's own packages again with the release,
 /// moves the flake input blood-nightly and, if anything changed, commits and reports the commit
-/// as `sha`. Errors exit 2; blood-nightly is optional, so its failures are warnings.
+/// as `sha`. `--apply=PATCH` commits a patch that `--commit` made (`git format-patch`) after
+/// checking that it only changes what `--commit` may change, and reports the commit as `sha`.
+/// Errors exit 2; blood-nightly is optional, so its failures are warnings.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     let check = args.contains("--check")
     let commit = args.contains("--commit")
-    args = args.filter { a => a != "--check" && a != "--commit" }
-    if args.len() < 3 || (check && commit) {
-        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check | --commit]")
+    let patches = args.filter { a => a.starts_with("--apply=") }
+    args = args.filter { a => a != "--check" && a != "--commit" && !a.starts_with("--apply=") }
+    if args.len() < 3 || (check && commit) || patches.len() > 1 || (patches.len() == 1 && (check || commit)) {
+        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check | --commit | --apply=PATCH]")
         return 2
     }
     try {
+        if patches.len() == 1 {
+            update.apply(patches[0]["--apply=".len()..].clone(), args[0], args[1])?
+            return 0
+        }
         let tag = update.tag_of(update.fetch("https://api.github.com/repos/anomalyco/blood/releases/latest", "application/vnd.github+json")?)?
         let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
         if check {
@@ -109,6 +116,35 @@ fn nix(args: Vec<str>) -> str needs { std.sys.Process } fails { Failed } {
         all.push(a.clone())
     }
     update.run("nix", all)?
+}
+
+/// Whether `--commit` may change `path`: the release, the README, flake.lock and the locks of
+/// the test fixtures.
+pub fn allowed(path: str, hashes_json: str, readme: str) -> bool {
+    path == hashes_json || path == readme || path == "flake.lock"
+        || (path.starts_with("lib/build-blood-package/tests/") && path.ends_with("/package.lock"))
+}
+
+/// Commits `patch` if it only changes files that `allowed` names, creates, deletes or renames
+/// none and changes no file mode, and changes no README line but the version line.
+fn apply(patch: str, hashes_json: str, readme: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Failed, std.sys.IoError } {
+    let summary = update.run("git", ["apply", "--summary", patch.clone()])?.trim()
+    if summary.len() > 0 { fail Failed { why: "$patch does more than change files: $summary" } }
+    for line in update.run("git", ["apply", "--numstat", patch.clone()])?.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 || parts[0] == "-" || !update.allowed(parts[2], hashes_json, readme) {
+            fail Failed { why: "$patch changes something it may not: $line" }
+        }
+    }
+    let before = update.read(readme)?
+    update.run("git", ["am", "-q", patch.clone()])?
+    if update.read(readme)? != update.with_version(before, update.version_of(update.read(hashes_json)?)?)? {
+        update.run("git", ["reset", "-q", "--hard", "HEAD~1"])?
+        fail Failed { why: "$patch changes $readme beyond its version line" }
+    }
+    let sha = update.run("git", ["rev-parse", "HEAD"])?.trim()
+    std.sys.Stdio.eprintln("blood-update: committed $patch as $sha")
+    update.output("sha", sha)?
 }
 
 /// Runs `blood pkg lock` of `seed`, an official release build, in each tracked directory whose

@@ -28,3 +28,15 @@ test "with_version fails without a version line" {
 test "version_of reads hashes.json" {
     assert update.version_of("{\n  \"version\": \"0.0.19\",\n  \"rev\": \"2d107f1\"\n}\n")? == "0.0.19"
 }
+
+test "allowed names what --commit may change" {
+    let h = "packages/blood/hashes.json"
+    assert update.allowed(h, h, "README.md")
+    assert update.allowed("README.md", h, "README.md")
+    assert update.allowed("flake.lock", h, "README.md")
+    assert update.allowed("lib/build-blood-package/tests/external/package.lock", h, "README.md")
+    assert !update.allowed("flake.nix", h, "README.md")
+    assert !update.allowed("lib/build-blood-package/default.nix", h, "README.md")
+    assert !update.allowed("packages/blood/update/update.blood", h, "README.md")
+    assert !update.allowed(".github/workflows/update.yml", h, "README.md")
+}

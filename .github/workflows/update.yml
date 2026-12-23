@@ -11,14 +11,56 @@ permissions: {}
 
 concurrency: update
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  # Runs the new release's binary to lock the test fixtures, so it gets no credentials:
+  # its only result is a patch.
   prepare:
     # The updater needs blood, which a cache miss builds.
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.candidate.outputs.sha != '' }}
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            allow-import-from-derivation = false
+            extra-substituters = https://sakompella.cachix.org
+            extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
+      - id: candidate
+        run: nix run .#blood.updater -- --commit
+      - if: steps.candidate.outputs.sha != ''
+        run: git format-patch -1 --stdout > candidate.patch
+      - if: steps.candidate.outputs.sha != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: candidate.patch
+
+  # Commits the patch with the update tool from main, which refuses any change outside
+  # hashes.json, the README's version line, flake.lock and the fixtures' package.lock files.
+  stage:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
       contents: write
     outputs:
-      sha: ${{ steps.candidate.outputs.sha }}
+      sha: ${{ steps.apply.outputs.sha }}
     env:
       GIT_AUTHOR_NAME: github-actions[bot]
       GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
@@ -34,31 +76,33 @@ jobs:
             allow-import-from-derivation = false
             extra-substituters = https://sakompella.cachix.org
             extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
-      - id: candidate
-        run: nix run .#blood.updater -- --commit
-      - if: steps.candidate.outputs.sha != ''
-        run: git push --force origin HEAD:refs/heads/ci-update
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: ${{ runner.temp }}
+      - id: apply
+        run: nix run .#blood.updater -- --apply=${{ runner.temp }}/candidate.patch
+      - run: git push --force origin HEAD:refs/heads/ci-update
 
   build:
-    needs: prepare
-    if: needs.prepare.outputs.sha != ''
+    needs: stage
     permissions:
       contents: read
     uses: ./.github/workflows/build.yml
     with:
-      ref: ${{ needs.prepare.outputs.sha }}
+      ref: ${{ needs.stage.outputs.sha }}
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   promote:
-    needs: [prepare, build]
+    needs: [stage, build]
     runs-on: ubuntu-slim
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ needs.stage.outputs.sha }}
           fetch-depth: 0
       # Without --force, git refuses anything but a fast-forward.
-      - run: git push origin ${{ needs.prepare.outputs.sha }}:refs/heads/main
+      - run: git push origin ${{ needs.stage.outputs.sha }}:refs/heads/main
