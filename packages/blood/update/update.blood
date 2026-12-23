@@ -3,19 +3,34 @@ namespace update
 /// A step that could not finish, with the reason to print.
 pub struct Failed { why: str }
 
-/// `blood-update HASHES_JSON README SYSTEM=ARCHIVE...`: write the latest Blood release to
-/// HASHES_JSON and its version to the `Current version: ` line of README.
+/// `blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check]`: write the latest Blood release
+/// to HASHES_JSON and its version to the `Current version: ` line of README. With `--check`, write
+/// nothing and exit 1 if the latest release is not the one in HASHES_JSON. Errors exit 2.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
+    let check = args.contains("--check")
+    if check { args = args.filter { a => a != "--check" } }
     if args.len() < 3 {
-        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON README SYSTEM=ARCHIVE...")
+        std.sys.Stdio.eprintln("usage: blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check]")
         return 2
     }
     try {
         let tag = update.tag_of(update.fetch("https://api.github.com/repos/anomalyco/blood/releases/latest", "application/vnd.github+json")?)?
+        let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
+        if check {
+            let current = update.version_of(std.sys.Fs.read_text(args[0]) catch {
+                std.Malformed { .. } => fail Failed { why: "${args[0]} is not UTF-8" }
+                _ => ?
+            })?
+            if current == version {
+                std.sys.Stdio.eprintln("blood-update: ${args[0]} is at the latest release, $tag")
+                return 0
+            }
+            std.sys.Stdio.eprintln("blood-update: the latest release is $tag; ${args[0]} has $current")
+            return 1
+        }
         let rev = update.fetch("https://api.github.com/repos/anomalyco/blood/commits/$tag", "application/vnd.github.sha")?.trim()
         let sums = update.fetch("https://github.com/anomalyco/blood/releases/download/$tag/SHA256SUMS.txt", "*/*")?
-        let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
         let hashes: Vec<(str, str)> = []
         for pair in args[2..] {
             let at = pair.find("=") catch { NotFound => fail Failed { why: "expected SYSTEM=ARCHIVE, got $pair" } }
@@ -35,11 +50,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
     } catch {
         Failed { why } => {
             std.sys.Stdio.eprintln("blood-update: $why")
-            1
+            2
         }
         std.sys.IoError { kind, path } => {
             std.sys.Stdio.eprintln("blood-update: $path: ${kind.message()}")
-            1
+            2
         }
     }
 }
@@ -68,6 +83,13 @@ fn fetch(url: str, accept: str) -> str needs { std.sys.Process } fails { Failed 
 pub fn tag_of(release: str) -> str fails { Failed } {
     std.json.Cursor.new(release).field("tag_name")?.as_str()? catch {
         std.json.Bad { .. } => fail Failed { why: "no tag_name in the latest release" }
+    }
+}
+
+/// The `version` of a hashes.json.
+pub fn version_of(hashes_json: str) -> str fails { Failed } {
+    std.json.Cursor.new(hashes_json).field("version")?.as_str()? catch {
+        std.json.Bad { .. } => fail Failed { why: "no version in hashes.json" }
     }
 }
 

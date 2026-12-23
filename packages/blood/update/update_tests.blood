@@ -24,3 +24,7 @@ test "with_version fails without a version line" {
     let missing = try { update.with_version("# blood.nix\n", "0.0.19")?; false } catch { update.Failed { .. } => true }
     assert missing
 }
+
+test "version_of reads hashes.json" {
+    assert update.version_of("{\n  \"version\": \"0.0.19\",\n  \"rev\": \"2d107f1\"\n}\n")? == "0.0.19"
+}
