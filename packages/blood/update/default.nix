@@ -35,7 +35,12 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     install -Dm755 blood-update $out/libexec/blood-update
     makeWrapper $out/libexec/blood-update $out/bin/blood-update \
-      --suffix PATH : ${lib.makeBinPath [ curl nix ]} \
+      --suffix PATH : ${
+        lib.makeBinPath [
+          curl
+          nix
+        ]
+      } \
       --add-flags "packages/blood/hashes.json ${
         toString (lib.mapAttrsToList (system: archive: "${system}=${archive}") archives)
       }"

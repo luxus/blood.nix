@@ -4,7 +4,7 @@ Nix packages for [Blood](https://blood-lang.org), the programming language from 
 `buildBloodPackage`, a builder for Blood projects.
 
 `blood` is the Blood compiler, version 0.0.19, built from the source at its release commit, with
-the standard library compiled and sealed by that compiler. It builds on `aarch64-darwin`,
+the standard library compiled and sealed by that compiler. It is packaged for `aarch64-darwin`,
 `aarch64-linux` and `x86_64-linux`.
 
 ## Use

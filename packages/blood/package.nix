@@ -52,11 +52,13 @@ let
       "--set-default BLOOD_CALLS off"
       "--set-default NIX_CC_WRAPPER_SUPPRESS_TARGET_WARNING 1"
       "--prefix PATH : ${
-        lib.makeBinPath ([
-          clang
-          clang.bintools
-        ]
-        ++ lib.optional isDarwin llvmPackages.lld)
+        lib.makeBinPath (
+          [
+            clang
+            clang.bintools
+          ]
+          ++ lib.optional isDarwin llvmPackages.lld
+        )
       }"
     ]
   );
