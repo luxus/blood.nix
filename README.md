@@ -112,7 +112,8 @@ The build runs without network access, and Blood checks every package against th
   supported.
 - A `.Path` dependency must be inside `src`.
 - `package.lock` entries without a `url` cannot be fetched.
-- `buildBloodPackage` has been tested only on aarch64-darwin.
+- `buildBloodPackage` has been tested on `aarch64-darwin` and `x86_64-linux`, not on
+  `aarch64-linux`.
 
 ## Limits
 
