@@ -97,6 +97,24 @@
         ci = {
           required = pkgs.linkFarm "required" ({ inherit (pkgs) blood; } // required pkgs);
           optional = pkgs.linkFarm "optional" (optional pkgs);
+          # Bodies for Cachix's pin API. Every release stays; only the latest nightly does.
+          pins = {
+            blood = builtins.toJSON {
+              name = "blood-${pkgs.stdenv.hostPlatform.system}";
+              storePath = pkgs.blood.outPath;
+              artifacts = [ ];
+              keep.tag = "Forever";
+            };
+            blood-nightly = builtins.toJSON {
+              name = "blood-nightly-${pkgs.stdenv.hostPlatform.system}";
+              storePath = pkgs.blood-nightly.outPath;
+              artifacts = [ ];
+              keep = {
+                tag = "Revisions";
+                contents = 1;
+              };
+            };
+          };
         };
       });
 

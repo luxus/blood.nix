@@ -68,22 +68,25 @@ jobs:
       - id: optional
         continue-on-error: true
         run: nix build .#ci.optional -L --keep-going
-      - if: steps.optional.outcome == 'failure'
-        run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly did not build or pass its checks; see the ci.optional step. main can still move, and the previous nightly stays pinned."
       # Only main publishes, and only what passed. The paths stay unpinned until the publish job.
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: nix build --no-link --print-out-paths .#blood | nix run --inputs-from . nixpkgs#cachix -- push sakompella
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.optional.outcome == 'success'
+      - id: nightly-push
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.optional.outcome == 'success'
+        continue-on-error: true
         run: nix build --no-link --print-out-paths .#blood-nightly | nix run --inputs-from . nixpkgs#cachix -- push sakompella
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - if: steps.optional.outcome == 'failure' || steps.nightly-push.outcome == 'failure'
+        run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly did not build or pass its checks, or its push failed. main can still move, and the previous nightly stays pinned."
 
-  # Once all three systems pass: pins keep every release and the latest nightly out of
-  # Cachix's garbage collection.
+  # Once everything required passes: pins keep every release and the latest nightly out of
+  # Cachix's garbage collection. The pin API takes a path that is only in the cache, which
+  # `cachix pin` does not: it looks the path up in the local store first.
   publish:
-    needs: build
+    needs: [format, build]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     strategy:
       matrix:
@@ -95,12 +98,14 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: nix run --inputs-from . nixpkgs#cachix -- pin sakompella blood-${{ matrix.system }} "$(nix eval --raw .#packages.${{ matrix.system }}.blood.outPath)"
+      - run: |
+          nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood | curl -fsS --data-binary @- -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
       # The nightly is in the cache only if it passed, on this run or an earlier one;
-      # otherwise the pin fails and the previous nightly stays pinned.
+      # otherwise Cachix refuses the pin and the previous nightly stays pinned.
       - continue-on-error: true
-        run: nix run --inputs-from . nixpkgs#cachix -- pin sakompella blood-nightly-${{ matrix.system }} "$(nix eval --raw .#packages.${{ matrix.system }}.blood-nightly.outPath)" --keep-revisions 1
+        run: |
+          nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood-nightly | curl -fsS --data-binary @- -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
