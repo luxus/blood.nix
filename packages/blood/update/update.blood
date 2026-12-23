@@ -9,10 +9,11 @@ pub struct Failed { why: str }
 /// `Current version: ` line of README. `--check` writes nothing and reports whether a newer
 /// release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
 /// `--commit` also locks the test fixtures that use Blood's own packages again with the release,
-/// moves the flake input blood-nightly and, if anything changed, commits and reports the commit
-/// as `sha`. `--apply=PATCH` commits a patch that `--commit` made (`git format-patch`) after
+/// moves the flake inputs blood-nightly and tree-sitter-blood and, if anything changed, commits
+/// and reports the commit as `sha`. `--apply=PATCH` commits a patch that `--commit` made (`git format-patch`) after
 /// checking that it only changes what `--commit` may change, and reports the commit as `sha`.
-/// Errors exit 2; blood-nightly is optional, so its failures are warnings.
+/// Errors exit 2; blood-nightly is optional, so its failures are warnings. tree-sitter-blood is
+/// required: a failure to move it is an error.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     let check = args.contains("--check")
@@ -64,6 +65,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                     ""
                 }
             }
+            update.nix(["flake", "update", "tree-sitter-blood"])?
             if update.run("git", ["status", "--porcelain"])?.trim().len() == 0 {
                 std.sys.Stdio.eprintln("blood-update: nothing changed")
                 return 0
@@ -77,7 +79,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                     "(does not evaluate)"
                 }
             }
-            update.run("git", ["commit", "-qam", "blood $version; blood-nightly $nightly"])?
+            let grammar = update.nix(["eval", "--raw", ".#tree-sitter-blood.version"])?
+            update.run("git", ["commit", "-qam", "blood $version; blood-nightly $nightly; tree-sitter-blood $grammar"])?
             update.output("sha", update.run("git", ["rev-parse", "HEAD"])?.trim())?
         }
         0
@@ -125,10 +128,10 @@ pub fn allowed(path: str, hashes_json: str, readme: str) -> bool {
         || (path.starts_with("lib/build-blood-package/tests/") && path.ends_with("/package.lock"))
 }
 
-/// Whether flake.lock `after` is `before` with only blood-nightly's `locked.rev`,
-/// `locked.narHash` and `locked.lastModified` changed, each to a value of its form: a commit of
-/// 40 lowercase hex digits, a sha256 SRI hash and a whole number. Everything else, member order
-/// and blood-nightly's owner, repo and type included, must be equal.
+/// Whether flake.lock `after` is `before` with only the `locked.rev`, `locked.narHash` and
+/// `locked.lastModified` of the inputs that `--commit` moves changed, each to a value of its form:
+/// a commit of 40 lowercase hex digits, a sha256 SRI hash and a whole number. Everything else,
+/// member order and the moved inputs' owner, repo and type included, must be equal.
 pub fn lock_change_ok(before: str, after: str) -> bool {
     try {
         update.same_lock(std.json.decode<std.json.Value>(before)?, std.json.decode<std.json.Value>(after)?, "")
@@ -139,9 +142,9 @@ pub fn lock_change_ok(before: str, after: str) -> bool {
 
 /// `lock_change_ok` for the values at `path` (such as `.nodes.nixpkgs`) in the two locks.
 fn same_lock(old: std.json.Value, new: std.json.Value, path: str) -> bool {
-    if path == ".nodes.blood-nightly.locked.rev" { return update.is_str_of(new, 40, "0123456789abcdef") }
-    if path == ".nodes.blood-nightly.locked.narHash" { return update.is_nar_hash(new) }
-    if path == ".nodes.blood-nightly.locked.lastModified" { return update.is_whole(new) }
+    if update.moved(path, "rev") { return update.is_str_of(new, 40, "0123456789abcdef") }
+    if update.moved(path, "narHash") { return update.is_nar_hash(new) }
+    if update.moved(path, "lastModified") { return update.is_whole(new) }
     match old {
         .Object { keys, values } => match new {
             .Object { keys: new_keys, values: new_values } => {
@@ -155,6 +158,14 @@ fn same_lock(old: std.json.Value, new: std.json.Value, path: str) -> bool {
         },
         .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => old == new,
     }
+}
+
+/// Whether `path` is `.nodes.<input>.locked.<field>` for an input that `--commit` moves.
+fn moved(path: str, field: str) -> bool {
+    for input in ["blood-nightly", "tree-sitter-blood"] {
+        if path == ".nodes.$input.locked.$field" { return true }
+    }
+    false
 }
 
 /// Whether `v` is a string of `len` characters, each one of `chars`.
@@ -235,7 +246,7 @@ fn check_commit(base: str, hashes_json: str, readme: str, readme_before: str, lo
         fail Failed { why: "it changes $readme beyond its version line" }
     }
     if !update.lock_change_ok(lock_before, update.read("flake.lock")?) {
-        fail Failed { why: "it changes flake.lock beyond blood-nightly's rev, narHash and lastModified" }
+        fail Failed { why: "it changes flake.lock beyond the rev, narHash and lastModified of blood-nightly and tree-sitter-blood" }
     }
 }
 
