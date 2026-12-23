@@ -53,7 +53,24 @@
       "inputs": {
         "blood-nightly": "blood-nightly",
         "flake-compat": "flake-compat",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "tree-sitter-blood": "tree-sitter-blood"
+      }
+    },
+    "tree-sitter-blood": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797937257,
+        "narHash": "sha256-5QUow1++wPsIuoDDuCIO/WQfLENPzgGqlgAFRE8BxIc=",
+        "owner": "anomalyco",
+        "repo": "tree-sitter-blood",
+        "rev": "53868306130cb4039580b2d12bf9d57684f93ab8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "repo": "tree-sitter-blood",
+        "type": "github"
       }
     }
   },

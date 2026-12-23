@@ -8,6 +8,12 @@
       url = "github:anomalyco/blood/dev";
       flake = false;
     };
+    # Blood's generated Tree-sitter grammar, synced from Blood's dev branch; moved by the daily
+    # update.
+    tree-sitter-blood = {
+      url = "github:anomalyco/tree-sitter-blood";
+      flake = false;
+    };
     # For default.nix and shell.nix.
     flake-compat = {
       url = "github:NixOS/flake-compat";
@@ -27,6 +33,7 @@
       self,
       nixpkgs,
       blood-nightly,
+      tree-sitter-blood,
       ...
     }:
     let
@@ -64,6 +71,9 @@
         blood = final.callPackage ./packages/blood/package.nix { };
         blood-nightly = final.callPackage ./packages/blood/package.nix { unstable = blood-nightly; };
         buildBloodPackage = final.callPackage ./lib/build-blood-package { };
+        tree-sitter-blood = final.callPackage ./packages/tree-sitter-blood/package.nix {
+          src = tree-sitter-blood;
+        };
       };
 
       lib = eachSystem (pkgs: {
@@ -74,6 +84,7 @@
         inherit (pkgs)
           blood
           blood-nightly
+          tree-sitter-blood
           ;
         default = pkgs.blood;
       });
