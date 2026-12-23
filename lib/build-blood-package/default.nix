@@ -3,7 +3,6 @@
   stdenv,
   runCommand,
   blood,
-  blood-src,
 }:
 
 let
@@ -25,12 +24,12 @@ let
           null;
       repo =
         if e.url == officialUrl then
-          if commit == blood-src.rev then
-            blood-src
+          if commit == blood.src.rev then
+            blood.src
           else
             throw "package.lock: ${e.name} is locked to Blood ${
               if commit == null then e.rev else commit
-            }, but the toolchain is Blood ${blood-src.version} (${blood-src.rev}). Lock again with this toolchain, or use the one that wrote the lock."
+            }, but the toolchain is Blood ${blood.version} (${blood.src.rev}). Lock again with this toolchain, or use the one that wrote the lock."
         else if e.url == "" then
           throw "package.lock: ${e.name} has no url, so it cannot be fetched"
         else if commit == null then

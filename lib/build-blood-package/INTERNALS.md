@@ -1,7 +1,7 @@
 # buildBloodPackage internals
 
 For people who change `buildBloodPackage`. Line numbers refer to the Blood source at the release commit
-(`blood-src`, 0.0.19 = 2d107f1).
+(`blood.src`, 0.0.19 = 2d107f1).
 
 ## Files
 
@@ -45,9 +45,9 @@ optional and a field holding its default value is left out.
 `treeOf` in `default.nix` decides for each entry:
 
 - `url` is `https://github.com/anomalyco/blood.git` (`PKG_OFFICIAL_REPO_URL`,
-  `pkg_mount.blood:177`): the folder `path` of `blood-src`. The locked commit must equal
-  `blood-src.rev`, otherwise evaluation stops. This covers `.Blood` dependencies and packages that
-  they depend on.
+  `pkg_mount.blood:177`): the folder `path` of `blood.src`, the source of the
+  `blood` that `buildBloodPackage` uses. The locked commit must equal `blood.src.rev`, otherwise
+  evaluation stops. This covers `.Blood` dependencies and the packages they depend on.
 - Any other `url`: `builtins.fetchGit { url; rev = commit; }` with `ref` when the lock has one,
   otherwise with `allRefs = true`, and then the folder `path`.
 - No `url`: refused, because nothing says where the tree is.

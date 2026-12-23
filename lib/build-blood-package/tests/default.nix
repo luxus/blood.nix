@@ -2,7 +2,7 @@
 { pkgs }:
 
 let
-  inherit (pkgs) lib buildBloodPackage blood-src;
+  inherit (pkgs) lib buildBloodPackage blood;
 
   # Runs the program and keeps its output, so that a check fails when the program does.
   run =
@@ -24,16 +24,20 @@ let
   # Blood's source with one byte changed in pkg/csv.
   tamperedSrc =
     pkgs.runCommand "blood-src-tampered" { } ''
-      cp -R ${blood-src} $out
+      cp -R ${blood.src} $out
       chmod -R u+w $out
       f=$out/pkg/csv/package.blood
       { printf '/'; tail -c +2 $f; } > $f.new
       mv $f.new $f
     ''
     // {
-      inherit (blood-src) rev version;
+      inherit (blood.src) rev;
     };
-  buildTampered = pkgs.callPackage ../. { blood-src = tamperedSrc; };
+  buildTampered = pkgs.callPackage ../. {
+    blood = blood // {
+      src = tamperedSrc;
+    };
+  };
 
   external =
     entry:
@@ -131,7 +135,7 @@ lib.mapAttrs' (name: lib.nameValuePair "buildBloodPackage-${name}") (
       version = "0";
       src = pkgs.runCommand "ui-smoke-src" { } ''
         mkdir -p $out/pkg
-        cp -R ${blood-src}/pkg/{abi,diff,verify,ui} $out/pkg/
+        cp -R ${blood.src}/pkg/{abi,diff,verify,ui} $out/pkg/
         cp ${./ui-workspace.blood} $out/workspace.blood
       '';
       entry = "ui.smoke.main";
