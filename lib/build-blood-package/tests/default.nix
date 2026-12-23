@@ -33,7 +33,7 @@ let
     // {
       inherit (blood-src) rev version;
     };
-  buildTampered = pkgs.callPackage ../build-blood-package.nix { blood-src = tamperedSrc; };
+  buildTampered = pkgs.callPackage ../. { blood-src = tamperedSrc; };
 
   external =
     entry:
@@ -44,7 +44,7 @@ let
       entry = "${entry}.main";
     };
 in
-lib.mapAttrs' (name: lib.nameValuePair "blood2nix-${name}") (
+lib.mapAttrs' (name: lib.nameValuePair "buildBloodPackage-${name}") (
   {
     hello = buildBloodPackage {
       pname = "hello";

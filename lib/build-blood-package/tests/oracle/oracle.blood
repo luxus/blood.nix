@@ -43,7 +43,7 @@ pub fn main() -> u8 {
             return 2
         }
         let temp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
-        let fetched = std.path.join(temp, "blood2nix-oracle-${std.sys.Process.pid()}")
+        let fetched = std.path.join(temp, "pkgcache-oracle-${std.sys.Process.pid()}")
         try {
             let env = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "BLOOD_PKG_CACHE"]
             env.push("BLOOD_PKG_CACHE=$fetched")

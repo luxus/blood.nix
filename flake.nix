@@ -24,7 +24,7 @@
       overlays.default = final: _prev: {
         blood = final.callPackage ./packages/blood/package.nix { };
         blood-src = final.callPackage ./packages/blood-src/package.nix { };
-        buildBloodPackage = final.callPackage ./blood2nix/build-blood-package.nix { };
+        buildBloodPackage = final.callPackage ./lib/build-blood-package { };
       };
 
       lib = eachSystem (pkgs: {
@@ -43,10 +43,10 @@
       checks = eachSystem (
         pkgs:
         {
-          hello = pkgs.callPackage ./checks/hello.nix { };
-          update-tool = pkgs.blood.updater;
+          blood-hello = pkgs.callPackage ./packages/blood/tests/hello.nix { };
+          blood-updater = pkgs.blood.updater;
         }
-        // import ./blood2nix/tests { inherit pkgs; }
+        // import ./lib/build-blood-package/tests { inherit pkgs; }
       );
 
       formatter = eachSystem (pkgs: pkgs.nixfmt-tree);

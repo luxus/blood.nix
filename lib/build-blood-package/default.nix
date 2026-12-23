@@ -73,7 +73,7 @@ let
       '';
 
   pkgcache = buildBloodPackage {
-    pname = "blood2nix-pkgcache";
+    pname = "blood-pkgcache";
     inherit (blood) version;
     src = ./pkgcache;
   };

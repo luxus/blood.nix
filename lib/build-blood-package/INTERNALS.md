@@ -1,16 +1,16 @@
-# blood2nix internals
+# buildBloodPackage internals
 
-For people who change blood2nix. Line numbers refer to the Blood source at the release commit
+For people who change `buildBloodPackage`. Line numbers refer to the Blood source at the release commit
 (`blood-src`, 0.0.19 = 2d107f1).
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `build-blood-package.nix` | `buildBloodPackage`, the cache derivation, and the helper build |
+| `default.nix` | `buildBloodPackage`, the cache derivation, and the helper build |
 | `lock.nix` | Reads package.lock at evaluation time |
 | `pkgcache/` | The helper, a Blood program that writes `$BLOOD_PKG_CACHE` |
-| `tests/default.nix` | The checks in `checks.<system>.blood2nix-*` |
+| `tests/default.nix` | The checks in `checks.<system>.buildBloodPackage-*` |
 | `tests/oracle/` | A Blood program that compares the helper's cache with Blood's own |
 
 ## Reading package.lock
@@ -42,7 +42,7 @@ optional and a field holding its default value is left out.
 
 ## Where trees come from
 
-`treeOf` in `build-blood-package.nix` decides for each entry:
+`treeOf` in `default.nix` decides for each entry:
 
 - `url` is `https://github.com/anomalyco/blood.git` (`PKG_OFFICIAL_REPO_URL`,
   `pkg_mount.blood:177`): the folder `path` of `blood-src`. The locked commit must equal
@@ -96,7 +96,7 @@ name (`locked_cache.blood:424-425`).
 
 ## The helper
 
-`pkgcache/` is a Blood package with no outside packages. `build-blood-package.nix` builds it with
+`pkgcache/` is a Blood package with no outside packages. `default.nix` builds it with
 `buildBloodPackage` itself and runs its tests. The cache derivation passes it a JSON list from
 `builtins.toJSON`, with the lock fields plus `tree`, the store path of the package folder. The JSON
 exists only inside that derivation.
@@ -110,8 +110,8 @@ This test needs the network, so it is not a Nix check. Run it after every Blood 
 any change to the helper:
 
 ```sh
-cache=$(nix build --no-link --print-out-paths .#checks.aarch64-darwin.blood2nix-external-http.pkgCache)
-cd blood2nix/tests/oracle
+cache=$(nix build --no-link --print-out-paths .#checks.aarch64-darwin.buildBloodPackage-external-http.pkgCache)
+cd lib/build-blood-package/tests/oracle
 blood run -- ../external "$cache"
 ```
 
