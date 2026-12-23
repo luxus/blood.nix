@@ -151,10 +151,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   nativeInstallCheckInputs = [ versionCheckHook ];
 
   passthru = {
-    updateScript = callPackage ./update {
+    updater = callPackage ./update {
       blood = finalAttrs.finalPackage;
       inherit archives;
     };
+    updateScript = [ (lib.getExe finalAttrs.passthru.updater) ];
     # The compiler built by this compiler builds itself again, to the same bytes.
     tests.fixpoint =
       let

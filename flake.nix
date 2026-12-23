@@ -44,7 +44,7 @@
         pkgs:
         {
           hello = pkgs.callPackage ./checks/hello.nix { };
-          update-tool = pkgs.blood.updateScript;
+          update-tool = pkgs.blood.updater;
         }
         // import ./blood2nix/tests { inherit pkgs; }
       );
