@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# cachix runs with the write token, so it comes from this nixpkgs commit, never from the
+# candidate's flake.lock.
+env:
+  TRUSTED_NIXPKGS: github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575
+
 # bash with pipefail, so that a failed command in a pipe fails the step.
 defaults:
   run:
@@ -82,19 +87,26 @@ jobs:
       # done, by decision: a cached path is usable only by someone who knows its store hash,
       # and nothing points at it until main moves, after every required job passed. It stays
       # unpinned (garbage collection can remove it) until the publish job pins it.
+      # Paths are listed without the token, which only cachix from TRUSTED_NIXPKGS sees.
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: nix build --no-link --print-out-paths .#blood | nix run --inputs-from . nixpkgs#cachix -- push sakompella
+        run: nix build --no-link --print-out-paths .#blood > "$RUNNER_TEMP/blood.paths"
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: nix run "$TRUSTED_NIXPKGS#cachix" -- push sakompella < "$RUNNER_TEMP/blood.paths"
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - id: nightly-push
+      - id: nightly-paths
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.optional.outcome == 'success'
         continue-on-error: true
+        run: nix build --no-link --print-out-paths .#blood-nightly > "$RUNNER_TEMP/nightly.paths"
+      - id: nightly-push
+        if: steps.nightly-paths.outcome == 'success'
+        continue-on-error: true
         run: |
-          nix build --no-link --print-out-paths .#blood-nightly | nix run --inputs-from . nixpkgs#cachix -- push sakompella
+          nix run "$TRUSTED_NIXPKGS#cachix" -- push sakompella < "$RUNNER_TEMP/nightly.paths"
           echo "${{ matrix.system }}=true" >> "$GITHUB_OUTPUT"
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - if: steps.optional.outcome == 'failure' || steps.nightly-push.outcome == 'failure'
+      - if: steps.optional.outcome == 'failure' || steps.nightly-paths.outcome == 'failure' || steps.nightly-push.outcome == 'failure'
         run: echo "::warning title=Optional builds failed on ${{ matrix.system }}::blood-nightly did not build or pass its checks, or its push failed. main can still move, and the previous nightly stays pinned."
 
   # Once everything required passes: pins keep every release and the latest nightly out of
@@ -113,15 +125,22 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: |
-          nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood | curl -fsS --data-binary @- -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
+      # The request bodies come from the candidate's Nix code, so they are made without the
+      # token; only curl, from the runner image, sees it.
+      - run: nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood > "$RUNNER_TEMP/blood.pin"
+      - run: >-
+          curl -fsS --data-binary @"$RUNNER_TEMP/blood.pin" -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
       # Only a nightly that passed and was pushed on this system; otherwise the previous
       # nightly stays pinned.
-      - if: needs.build.outputs[format('nightly-{0}', matrix.system)] == 'true'
+      - id: nightly-pin
+        if: needs.build.outputs[format('nightly-{0}', matrix.system)] == 'true'
         continue-on-error: true
-        run: |
-          nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood-nightly | curl -fsS --data-binary @- -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
+        run: nix eval --raw .#legacyPackages.${{ matrix.system }}.ci.pins.blood-nightly > "$RUNNER_TEMP/nightly.pin"
+      - if: steps.nightly-pin.outcome == 'success'
+        continue-on-error: true
+        run: >-
+          curl -fsS --data-binary @"$RUNNER_TEMP/nightly.pin" -H "Authorization: Bearer $CACHIX_AUTH_TOKEN" -H "Content-Type: application/json" https://app.cachix.org/api/v1/cache/sakompella/pin
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
