@@ -12,6 +12,8 @@
   callPackage,
   # A checkout of Blood's default branch to build instead of the release.
   unstable ? null,
+  # blood-head gets its own name, so that it never shares a cached path with blood-nightly.
+  pname ? "blood",
 }:
 
 let
@@ -65,7 +67,8 @@ let
     else
       llvmPackages.clang;
 
-  # Blood builds for macOS 15.0 and its std-store is compiled for it.
+  # Blood builds for macOS 15.0 and its std-store is compiled for it, so these are set, not
+  # defaults: another SDK or target does not match std-store.
   # nixpkgs defaults to the macOS 14.4 SDK and a 14.0 deployment target.
   # Outside a Nix build the clang wrapper reads only the suffixed variables;
   # inside one it fails if the plain and suffixed values differ.
@@ -112,7 +115,9 @@ let
     inherit (channel.seed) version;
     src = fetchurl {
       url = "https://github.com/anomalyco/blood/releases/download/v${channel.seed.version}/blood-${channel.seed.version}-${archives.${system}}.tar.gz";
-      hash = channel.seed.hashes.${system};
+      hash =
+        channel.seed.hashes.${system}
+          or (throw "blood: no hash for Blood ${channel.seed.version}'s ${archives.${system}} archive; seed.json has none and hashes.json is at ${release.version}");
     };
     sourceRoot = ".";
     nativeBuildInputs = lib.optional isLinux patchelf;
@@ -162,7 +167,7 @@ let
   stage1 = compile "stage1" seed;
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
-  pname = "blood";
+  inherit pname;
   inherit (channel) version src;
 
   nativeBuildInputs = [ makeBinaryWrapper ];
@@ -217,7 +222,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   passthru = {
     tests.hello = callPackage ./tests/hello.nix { blood = finalAttrs.finalPackage; };
-    # The compiler built by this compiler builds itself again, to the same bytes.
+    # The compiler built by this compiler builds itself again, to the same bytes. Not a flake
+    # check, because it builds the compiler twice more: run it by hand after a Blood upgrade.
     tests.fixpoint =
       let
         stage2 = compile "stage2" stage1;
