@@ -8,11 +8,13 @@ pub struct Failed { why: str }
 /// Without a flag, when the latest Blood release is newer than HASHES_JSON's, write it to
 /// HASHES_JSON and its version to the `Current version: ` line of README, with the seed that
 /// the release's .github/release/seed.json names: its tag and archive hashes, and for archives
-/// that seed.json does not list, the hashes in the seed release's SHA256SUMS.txt. `--check` writes nothing and reports whether a newer
-/// release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
-/// `--commit` also locks the test fixtures that use Blood's own packages again with the release,
-/// moves the flake inputs blood-nightly and tree-sitter-blood and, if anything changed, commits
-/// and reports the commit as `sha`. `--apply=PATCH` commits a patch that `--commit` made (`git format-patch`) after
+/// that seed.json does not list, the hashes in the seed release's SHA256SUMS.txt. Requests to
+/// GitHub's API carry GITHUB_TOKEN when it is set. `--check` writes nothing and reports whether
+/// a newer release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
+/// `--commit` fetches nothing from GitHub's API and reads no token: it locks the test fixtures
+/// that use Blood's own packages again with HASHES_JSON's release, moves the flake inputs
+/// blood-nightly and tree-sitter-blood and, if anything changed, commits and reports the commit
+/// as `sha`. `--apply=PATCH` commits a patch that `--commit` made (`git format-patch`) after
 /// checking that it only changes what `--commit` may change, and reports the commit as `sha`.
 /// Errors exit 2; blood-nightly is optional, so its failures are warnings. tree-sitter-blood is
 /// required: a failure to move it is an error.
@@ -29,6 +31,36 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
     try {
         if patches.len() == 1 {
             update.apply(patches[0]["--apply=".len()..].clone(), args[0], args[1])?
+            return 0
+        }
+        if commit {
+            let version = update.version_of(update.read(args[0])?)?
+            update.relock(update.nix(["build", "--no-link", "--print-out-paths", ".#blood.release"])?.trim())?
+            try {
+                update.nix(["flake", "update", "blood-nightly"])?
+            } catch {
+                Failed { why } => {
+                    std.sys.Stdio.eprintln("blood-update: warning: blood-nightly stays where it was: $why")
+                    ""
+                }
+            }
+            update.nix(["flake", "update", "tree-sitter-blood"])?
+            if update.run("git", ["status", "--porcelain"])?.trim().len() == 0 {
+                std.sys.Stdio.eprintln("blood-update: nothing changed")
+                return 0
+            }
+            // blood-nightly is optional: when it does not evaluate, say so and commit anyway.
+            let nightly = try {
+                update.nix(["eval", "--raw", ".#blood-nightly.version"])?
+            } catch {
+                Failed { why } => {
+                    std.sys.Stdio.eprintln("blood-update: warning: blood-nightly does not evaluate: $why")
+                    "(does not evaluate)"
+                }
+            }
+            let grammar = update.nix(["eval", "--raw", ".#tree-sitter-blood.version"])?
+            update.run("git", ["commit", "-qam", "blood $version; blood-nightly $nightly; tree-sitter-blood $grammar"])?
+            update.output("sha", update.run("git", ["rev-parse", "HEAD"])?.trim())?
             return 0
         }
         let tag = update.tag_of(update.fetch("https://api.github.com/repos/anomalyco/blood/releases/latest", "application/vnd.github+json")?)?
@@ -77,34 +109,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             std.sys.write_text(args[0], update.render(version, rev, source, hashes, seed, seeds))?
             std.sys.write_text(args[1], readme)?
             std.sys.Stdio.eprintln("blood-update: ${args[0]} and ${args[1]} are at $tag ($rev)")
-        }
-        if commit {
-            update.relock(update.nix(["build", "--no-link", "--print-out-paths", ".#blood.release"])?.trim())?
-            try {
-                update.nix(["flake", "update", "blood-nightly"])?
-            } catch {
-                Failed { why } => {
-                    std.sys.Stdio.eprintln("blood-update: warning: blood-nightly stays where it was: $why")
-                    ""
-                }
-            }
-            update.nix(["flake", "update", "tree-sitter-blood"])?
-            if update.run("git", ["status", "--porcelain"])?.trim().len() == 0 {
-                std.sys.Stdio.eprintln("blood-update: nothing changed")
-                return 0
-            }
-            // blood-nightly is optional: when it does not evaluate, say so and commit anyway.
-            let nightly = try {
-                update.nix(["eval", "--raw", ".#blood-nightly.version"])?
-            } catch {
-                Failed { why } => {
-                    std.sys.Stdio.eprintln("blood-update: warning: blood-nightly does not evaluate: $why")
-                    "(does not evaluate)"
-                }
-            }
-            let grammar = update.nix(["eval", "--raw", ".#tree-sitter-blood.version"])?
-            update.run("git", ["commit", "-qam", "blood $version; blood-nightly $nightly; tree-sitter-blood $grammar"])?
-            update.output("sha", update.run("git", ["rev-parse", "HEAD"])?.trim())?
         }
         0
     } catch {
@@ -316,9 +320,35 @@ fn run_in(dir: str, program: str, args: Vec<str>) -> str needs { std.sys.Process
     out.stdout
 }
 
-/// The body of `url`, fetched with curl.
-fn fetch(url: str, accept: str) -> str needs { std.sys.Process } fails { Failed } {
-    update.run("curl", ["-fsSL", "-H", "Accept: $accept", url.clone()])?
+/// The body of `url`, fetched with curl. GitHub's API limits requests without a token by
+/// address, which runners share, so requests to it carry GITHUB_TOKEN when it is set. The header
+/// goes through curl's standard input, not its arguments, and `-q` keeps a .curlrc out.
+fn fetch(url: str, accept: str) -> str needs { std.sys.Env, std.sys.Process } fails { Failed } {
+    let header = ""
+    let token = std.sys.Env.var_non_empty("GITHUB_TOKEN") ?? ""
+    if token.len() > 0 && url.starts_with("https://api.github.com/") {
+        header = "Authorization: Bearer $token\n"
+    }
+    let cmd = std.sys.command("curl")
+    for a in ["-q", "-fsSL", "-H", "Accept: $accept", "-H", "@-", url.clone()] {
+        std.sys.arg(mut cmd, a)
+    }
+    let out = try {
+        let child = std.sys.spawn_stdin(cmd)?
+        try {
+            child.write_all(header)?
+        } catch {
+            e => {
+                child.abort()
+                fail e
+            }
+        }
+        child.close()?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Failed { why: "cannot run curl: ${kind.message()}" }
+    }
+    if !(out.status is .Code { code: 0 }) { fail Failed { why: "fetching $url failed: curl ended with ${out.status}" } }
+    out.stdout
 }
 
 /// The `tag_name` of a GitHub release.

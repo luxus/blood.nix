@@ -16,13 +16,14 @@ defaults:
     shell: bash
 
 jobs:
-  # Runs the new release's binary to lock the test fixtures, so it gets no credentials:
-  # its only result is a patch.
+  # Runs the new release's binary to lock the test fixtures, so its only result is a patch
+  # and its token keeps only metadata read. The token still lifts GitHub's API rate limit: the
+  # step that reads the release passes it to the updater, and install-nix-action gives it to
+  # Nix for the flake inputs. The repository is public, so checkout needs no permission.
   prepare:
     # The updater needs blood, which a cache miss builds.
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: {}
     outputs:
       changed: ${{ steps.candidate.outputs.sha != '' }}
     env:
@@ -41,6 +42,9 @@ jobs:
             allow-import-from-derivation = false
             extra-substituters = https://sakompella.cachix.org
             extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
+      - run: nix run .#blood.updater
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - id: candidate
         run: nix run .#blood.updater -- --commit
       - if: steps.candidate.outputs.sha != ''

@@ -33,6 +33,8 @@ jobs:
             extra-trusted-public-keys = sakompella.cachix.org-1:OjPugcb7pcTP4SjrmPXLV1TdP8v6XvoetfHnigyDtiA=
       - id: check
         run: nix run .#blood.updater -- --check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   dispatch:
     needs: check
