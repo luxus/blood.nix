@@ -23,8 +23,8 @@ nix develop github:sakompella/blood.nix
 Without flakes, from a checkout, `nix-build -A packages.<system>.blood` builds `blood` and
 `nix-shell` opens the same shell.
 
-The overlay adds `buildBloodPackage` and the packages in the table under [`blood`](#blood) to
-nixpkgs:
+The overlay adds `buildBloodPackage`, the packages in the table under [`blood`](#blood), the
+[editor packages](#editors) and [`blood-apps`](#blood-apps) to nixpkgs:
 
 ```nix
 {
@@ -116,3 +116,80 @@ hash is needed.
 
 `buildBloodPackage` uses `blood` and takes `.Blood` packages from its source. To build with the
 nightly, use `buildBloodPackage.override { blood = blood-nightly; }`.
+
+## Editors
+
+| Attribute | Contents |
+|---|---|
+| `tree-sitter-blood` | The Tree-sitter grammar and queries from [anomalyco/tree-sitter-blood](https://github.com/anomalyco/tree-sitter-blood), which follows Blood's `dev` branch. The daily update moves it after the checks pass. |
+| `blood-nvim` | Neovim plugin: Blood's `editors/nvim` filetype detection, the grammar and queries, and an ftplugin that starts Tree-sitter highlighting and sets `commentstring`. |
+| `blood-vscode` | VS Code extension from Blood's `editors/textmate`. |
+
+With home-manager and the overlay:
+
+```nix
+{ pkgs, ... }:
+{
+  programs.neovim.plugins = [ pkgs.blood-nvim ];
+  programs.vscode.profiles.default.extensions = [ pkgs.blood-vscode ];
+}
+```
+
+With nvim-treesitter instead, add the grammar to `withPlugins`:
+
+```nix
+pkgs.vimPlugins.nvim-treesitter.withPlugins (p: [ p.lua pkgs.tree-sitter-blood ])
+```
+
+Neovim then still needs to know `.blood` files and to start highlighting, which `blood-nvim` does:
+
+```lua
+vim.filetype.add({ extension = { blood = "blood" } })
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "blood",
+  callback = function() vim.treesitter.start() end,
+})
+```
+
+Helix reads the grammar and queries from its runtime directory:
+
+```nix
+{ pkgs, ... }:
+{
+  xdg.configFile."helix/runtime/grammars/blood.so".source = "${pkgs.tree-sitter-blood}/parser";
+  xdg.configFile."helix/runtime/queries/blood".source = "${pkgs.tree-sitter-blood}/queries";
+  programs.helix.languages.language = [
+    {
+      name = "blood";
+      scope = "source.blood";
+      file-types = [ "blood" ];
+      comment-token = "//";
+    }
+  ];
+}
+```
+
+The queries use Zed's capture names, so most Helix themes leave numbers, booleans and fields
+uncolored.
+
+## Blood apps
+
+`blood-apps` holds the programs in Blood's `apps/`, built from the release source, and Anomaly's
+`casket` and `psychoscript`. They are built with `buildBloodPackage` and are under the flake's
+`legacyPackages`:
+
+```sh
+nix run github:sakompella/blood.nix#blood-apps.bgrep -- --help
+```
+
+`bdev` is missing because it is `blood-dev`, which comes with `blood`. `bproto` writes Protobuf
+bindings that a project commits and checks with `bproto check`, so it goes in a dev shell.
+
+`blood-tools` installs its shim manager together with `bawk`, `bdu`, `bfd`, `bgrep` and `bjq`, the
+tools its shims switch to, as Homebrew does.
+
+All of them build and run on `aarch64-darwin` and `x86_64-linux`; `aarch64-linux` is built only
+by CI. Apps whose tests fail have `doCheck = false` and a comment that says why. `casket` has no
+license, so it is marked unfree; build it with `NIXPKGS_ALLOW_UNFREE=1` and `--impure`, or allow it
+in your nixpkgs config. `thorn`, `bpack` and `thermite` are not packaged: see
+[packages/blood-apps/NOTES.md](packages/blood-apps/NOTES.md).
