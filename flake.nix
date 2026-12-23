@@ -78,6 +78,7 @@
         };
         blood-nvim = final.callPackage ./packages/blood-nvim/package.nix { };
         blood-vscode = final.callPackage ./packages/blood-vscode/package.nix { };
+        blood-apps = final.lib.recurseIntoAttrs (final.callPackages ./packages/blood-apps/package.nix { });
       };
 
       lib = eachSystem (pkgs: {
@@ -111,6 +112,7 @@
 
       # For CI: `nix build .#ci.required` and `nix build .#ci.optional`.
       legacyPackages = eachSystem (pkgs: {
+        inherit (pkgs) blood-apps;
         ci = {
           required = pkgs.linkFarm "required" ({ inherit (pkgs) blood; } // required pkgs);
           optional = pkgs.linkFarm "optional" (optional pkgs);
