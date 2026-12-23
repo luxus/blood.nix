@@ -5,8 +5,10 @@ pub struct Failed { why: str }
 
 /// `blood-update HASHES_JSON README SYSTEM=ARCHIVE... [--check | --commit | --apply=PATCH]`
 ///
-/// Without a flag, write the latest Blood release to HASHES_JSON and its version to the
-/// `Current version: ` line of README. `--check` writes nothing and reports whether a newer
+/// Without a flag, when the latest Blood release is newer than HASHES_JSON's, write it to
+/// HASHES_JSON and its version to the `Current version: ` line of README, with the seed that
+/// the release's .github/release/seed.json names: its tag and archive hashes, and for archives
+/// that seed.json does not list, the hashes in the seed release's SHA256SUMS.txt. `--check` writes nothing and reports whether a newer
 /// release is out, as the step output `newer=true` or `newer=false` on GitHub Actions.
 /// `--commit` also locks the test fixtures that use Blood's own packages again with the release,
 /// moves the flake inputs blood-nightly and tree-sitter-blood and, if anything changed, commits
@@ -30,9 +32,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             return 0
         }
         let tag = update.tag_of(update.fetch("https://api.github.com/repos/anomalyco/blood/releases/latest", "application/vnd.github+json")?)?
-        let version = if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
+        let version = update.untag(tag)
+        let current = update.version_of(update.read(args[0])?)?
         if check {
-            let current = update.version_of(update.read(args[0])?)?
             let newer = current != version
             if newer {
                 std.sys.Stdio.eprintln("blood-update: the latest release is $tag; ${args[0]} has $current")
@@ -42,21 +44,42 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             update.output("newer", if newer { "true" } else { "false" })?
             return 0
         }
-        let rev = update.fetch("https://api.github.com/repos/anomalyco/blood/commits/$tag", "application/vnd.github.sha")?.trim()
-        let sums = update.fetch("https://github.com/anomalyco/blood/releases/download/$tag/SHA256SUMS.txt", "*/*")?
-        let hashes: Vec<(str, str)> = []
-        for pair in args[2..] {
-            let at = pair.find("=") catch { NotFound => fail Failed { why: "expected SYSTEM=ARCHIVE, got $pair" } }
-            let file = "blood-$version-${pair[at + 1..]}.tar.gz"
-            hashes.push((pair[..at].clone(), update.sri(update.sum_for(sums, file)?)?))
+        // The seeds are chosen once per release, so 0.0.19 keeps its own binaries as seeds.
+        if version == current {
+            std.sys.Stdio.eprintln("blood-update: ${args[0]} is at the latest release, $tag")
+        } else {
+            let rev = update.fetch("https://api.github.com/repos/anomalyco/blood/commits/$tag", "application/vnd.github.sha")?.trim()
+            let sums = update.fetch("https://github.com/anomalyco/blood/releases/download/$tag/SHA256SUMS.txt", "*/*")?
+            let (source, path) = update.prefetch(rev)?
+            let pin = update.read("$path/.github/release/seed.json")?
+            let seed = update.untag(update.seed_tag(pin)?)
+            let seed_sums = ""
+            let hashes: Vec<(str, str)> = []
+            let seeds: Vec<(str, str)> = []
+            for pair in args[2..] {
+                let at = pair.find("=") catch { NotFound => fail Failed { why: "expected SYSTEM=ARCHIVE, got $pair" } }
+                let system = pair[..at].clone()
+                let archive = pair[at + 1..].clone()
+                hashes.push((system.clone(), update.sri(update.sum_for(sums, "blood-$version-$archive.tar.gz")?)?))
+                // seed.json lists no arm64 Linux archive; the seed release's SHA256SUMS.txt does.
+                let hex = match update.pinned(pin, archive)? {
+                    .Some(h) => h,
+                    .None => {
+                        if seed_sums.len() == 0 {
+                            seed_sums = update.fetch("https://github.com/anomalyco/blood/releases/download/v$seed/SHA256SUMS.txt", "*/*")?
+                        }
+                        update.sum_for(seed_sums, "blood-$seed-$archive.tar.gz")?
+                    }
+                }
+                seeds.push((system, update.sri(hex)?))
+            }
+            let readme = update.with_version(update.read(args[1])?, version)?
+            std.sys.write_text(args[0], update.render(version, rev, source, hashes, seed, seeds))?
+            std.sys.write_text(args[1], readme)?
+            std.sys.Stdio.eprintln("blood-update: ${args[0]} and ${args[1]} are at $tag ($rev)")
         }
-        let source = update.source_hash(rev)?
-        let readme = update.with_version(update.read(args[1])?, version)?
-        std.sys.write_text(args[0], update.render(version, rev, source, hashes))?
-        std.sys.write_text(args[1], readme)?
-        std.sys.Stdio.eprintln("blood-update: ${args[0]} and ${args[1]} are at $tag ($rev)")
         if commit {
-            update.relock(update.nix(["build", "--no-link", "--print-out-paths", ".#blood.seed"])?.trim())?
+            update.relock(update.nix(["build", "--no-link", "--print-out-paths", ".#blood.release"])?.trim())?
             try {
                 update.nix(["flake", "update", "blood-nightly"])?
             } catch {
@@ -326,11 +349,37 @@ pub fn sri(hex: str) -> str fails { Failed } {
     "sha256-${std.enc.base64_str(bytes, std.enc.Base64.Standard)}"
 }
 
-/// The Nix hash of the source tree at `rev`, as fetchFromGitHub checks it.
-fn source_hash(rev: str) -> str needs { std.sys.Process } fails { Failed } {
+/// The Nix hash of the source tree at `rev`, as fetchFromGitHub checks it, and its store path.
+fn prefetch(rev: str) -> (str, str) needs { std.sys.Process } fails { Failed } {
     let out = update.nix(["flake", "prefetch", "--json", "github:anomalyco/blood/$rev"])?
-    std.json.Cursor.new(out).field("hash")?.as_str()? catch {
-        std.json.Bad { .. } => fail Failed { why: "nix flake prefetch printed no hash" }
+    try {
+        (std.json.Cursor.new(out).field("hash")?.as_str()?, std.json.Cursor.new(out).field("storePath")?.as_str()?)
+    } catch {
+        std.json.Bad { .. } => fail Failed { why: "nix flake prefetch printed no hash or store path" }
+    }
+}
+
+/// The version of the release tagged `tag`.
+pub fn untag(tag: str) -> str {
+    if tag.starts_with("v") { tag[1..].clone() } else { tag.clone() }
+}
+
+/// The tag of the release that `pin`, a release's .github/release/seed.json, names as its seed.
+pub fn seed_tag(pin: str) -> str fails { Failed } {
+    std.json.Cursor.new(pin).field("tag")?.as_str()? catch {
+        std.json.Bad { .. } => fail Failed { why: "seed.json has no tag" }
+    }
+}
+
+/// The hex SHA-256 that `pin`, a release's .github/release/seed.json, lists for `archive`.
+pub fn pinned(pin: str, archive: str) -> Option<str> fails { Failed } {
+    try {
+        match std.json.Cursor.new(pin).field("sha256")?.get_field(archive)? {
+            .Some(c) => .Some(c.as_str()?),
+            .None => .None,
+        }
+    } catch {
+        std.json.Bad { .. } => fail Failed { why: "seed.json has no sha256 object of strings" }
     }
 }
 
@@ -346,14 +395,24 @@ pub fn with_version(readme: str, version: str) -> str fails { Failed } {
     out
 }
 
-/// The text of hashes.json.
-pub fn render(version: str, rev: str, source: str, hashes: Vec<(str, str)>) -> str {
+/// The text of hashes.json: the release's archives in `hashes`, and the release `seed` with
+/// the archives in `seeds` that build it.
+pub fn render(version: str, rev: str, source: str, hashes: Vec<(str, str)>, seed: str, seeds: Vec<(str, str)>) -> str {
     let out = "{\n  \"version\": \"$version\",\n  \"rev\": \"$rev\",\n  \"source\": \"$source\",\n  \"hashes\": {\n"
-    for i in 0..hashes.len() {
-        let (system, hash) = hashes[i]
-        let sep = if i + 1 < hashes.len() { "," } else { "" }
-        out.push("    \"$system\": \"$hash\"$sep\n")
+    out.push(update.members(hashes, "    "))
+    out.push("  },\n  \"seed\": {\n    \"version\": \"$seed\",\n    \"hashes\": {\n")
+    out.push(update.members(seeds, "      "))
+    out.push("    }\n  }\n}\n")
+    out
+}
+
+/// `pairs` as the members of a JSON object of strings, one per line after `indent`.
+fn members(pairs: Vec<(str, str)>, indent: str) -> str {
+    let out = ""
+    for i in 0..pairs.len() {
+        let (name, value) = pairs[i]
+        let sep = if i + 1 < pairs.len() { "," } else { "" }
+        out.push("$indent\"$name\": \"$value\"$sep\n")
     }
-    out.push("  }\n}\n")
     out
 }

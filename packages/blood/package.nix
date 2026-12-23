@@ -33,10 +33,7 @@ let
           inherit (release) rev;
           hash = release.source;
         };
-        inherit (release) version;
-        seed = {
-          inherit (release) version hashes;
-        };
+        inherit (release) version seed;
       }
     else
       let
@@ -108,25 +105,29 @@ let
 
   # An official release build. It only compiles the compiler, and compiles std
   # from source for that (BLOOD_STD_STORE=0), so its own std-store is left out.
-  seed = stdenvNoCC.mkDerivation {
-    pname = "blood-seed";
-    inherit (channel.seed) version;
-    src = fetchurl {
-      url = "https://github.com/anomalyco/blood/releases/download/v${channel.seed.version}/blood-${channel.seed.version}-${archives.${system}}.tar.gz";
-      hash =
-        channel.seed.hashes.${system}
-          or (throw "blood: no hash for Blood ${channel.seed.version}'s ${archives.${system}} archive; seed.json has none and hashes.json is at ${release.version}");
+  official =
+    pname: version: hash:
+    stdenvNoCC.mkDerivation {
+      inherit pname version;
+      src = fetchurl {
+        url = "https://github.com/anomalyco/blood/releases/download/v${version}/blood-${version}-${archives.${system}}.tar.gz";
+        inherit hash;
+      };
+      sourceRoot = ".";
+      nativeBuildInputs = lib.optional isLinux patchelf;
+      installPhase = ''
+        install -Dm755 blood $out/bin/blood
+      ''
+      + lib.optionalString isLinux ''
+        patchelf --set-interpreter ${clang.bintools.dynamicLinker} $out/bin/blood
+      '';
+      dontFixup = true;
     };
-    sourceRoot = ".";
-    nativeBuildInputs = lib.optional isLinux patchelf;
-    installPhase = ''
-      install -Dm755 blood $out/bin/blood
-    ''
-    + lib.optionalString isLinux ''
-      patchelf --set-interpreter ${clang.bintools.dynamicLinker} $out/bin/blood
-    '';
-    dontFixup = true;
-  };
+
+  seed =
+    official "blood-seed" channel.seed.version
+      channel.seed.hashes.${system}
+        or (throw "blood: no hash for Blood ${channel.seed.version}'s ${archives.${system}} archive; seed.json has none and hashes.json is at ${release.version}");
 
   # Blood's bootstrap: the compiler and the packages in tools/bootstrap-members.txt,
   # built by `compiler` in a workspace of their own.
@@ -219,7 +220,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   nativeInstallCheckInputs = [ versionCheckHook ];
 
   passthru = {
-    # The release build that compiles this one. The update tool locks test fixtures with it.
+    # The release build that compiles this one.
     inherit seed;
     # The bootstrap's parts, for tests/ddc.nix and checks run by hand.
     bootstrap = {
@@ -244,6 +245,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       '';
   }
   // lib.optionalAttrs (unstable == null) {
+    # The official build of this release. The update tool locks test fixtures with it.
+    release = official "blood-release" release.version release.hashes.${system};
     updater = callPackage ./update {
       blood = finalAttrs.finalPackage;
       inherit archives;

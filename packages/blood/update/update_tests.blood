@@ -112,3 +112,22 @@ test "plain_version takes only a release version" {
     assert !update.plain_version("v0.0.19")
     assert !update.plain_version("0..19")
 }
+
+fn pin_sample() -> str { "{\n  \"tag\": \"v0.0.19\",\n  \"sha256\": {\n    \"linux-x86_64\": \"1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8\",\n    \"macos-arm64\": \"7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128\"\n  }\n}\n" }
+
+test "seed_tag and pinned read seed.json" {
+    assert update.seed_tag(update.pin_sample())? == "v0.0.19"
+    assert update.pinned(update.pin_sample(), "linux-x86_64")? == .Some("1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8")
+    assert update.pinned(update.pin_sample(), "linux-arm64")? == .None
+}
+
+test "seed_tag fails without a tag" {
+    let missing = try { update.seed_tag("{\"sha256\": {}}")?; false } catch { update.Failed { .. } => true }
+    assert missing
+}
+
+test "render writes the release and its seed" {
+    let text = update.render("0.0.20", "abc", "sha256-src=", [("x86_64-linux", "sha256-new=")], "0.0.19", [("aarch64-linux", "sha256-a="), ("x86_64-linux", "sha256-b=")])
+    assert text == "{\n  \"version\": \"0.0.20\",\n  \"rev\": \"abc\",\n  \"source\": \"sha256-src=\",\n  \"hashes\": {\n    \"x86_64-linux\": \"sha256-new=\"\n  },\n  \"seed\": {\n    \"version\": \"0.0.19\",\n    \"hashes\": {\n      \"aarch64-linux\": \"sha256-a=\",\n      \"x86_64-linux\": \"sha256-b=\"\n    }\n  }\n}\n"
+    assert update.version_of(text)? == "0.0.20"
+}

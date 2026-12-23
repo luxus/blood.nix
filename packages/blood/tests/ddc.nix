@@ -1,9 +1,9 @@
-# Diverse double-compiling (David A. Wheeler): the official arm64 Linux binary, run with QEMU
-# user mode, emits this compiler as x86_64 Linux LLVM IR; clang links that IR; the result compiles
-# the compiler again. Its output must equal stage1, which the x86_64 release binary built; for
-# 0.0.19 stage1 also equals the stage2 it builds. x86_64 Linux only.
-# Both official binaries come from one release build and one seed chain, so a pass shows that the
-# two archives agree, not that their lineage is clean.
+# Diverse double-compiling (David A. Wheeler): the release's official arm64 Linux binary, run with
+# QEMU user mode, emits this compiler as x86_64 Linux LLVM IR; clang links that IR; the result
+# compiles the compiler again. Its output must equal stage2, which stage1, built by the x86_64
+# seed, builds. x86_64 Linux only.
+# The seed may be the release before; either way both binaries come from one seed chain, so a
+# pass shows that they agree, not that their lineage is clean.
 {
   lib,
   stdenvNoCC,
@@ -80,9 +80,10 @@ let
     dontFixup = true;
   };
 
-  stage2 = compile "stage2" stage1FromIR;
+  stage2 = compile "stage2" stage1;
+  stage2FromIR = compile "stage2" stage1FromIR;
 in
 runCommand "blood-ddc" { } ''
-  cmp ${stage1}/bin/blood ${stage2}/bin/blood
+  cmp ${stage2}/bin/blood ${stage2FromIR}/bin/blood
   touch $out
 ''
