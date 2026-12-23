@@ -98,6 +98,8 @@ let
           lockFile
         else if lib.isDerivation src then
           null
+        else if builtins.isPath src then
+          src + "/package.lock"
         else
           "${src}/package.lock";
       entries =
