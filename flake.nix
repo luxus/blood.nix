@@ -77,6 +77,7 @@
           src = tree-sitter-blood;
         };
         blood-nvim = final.callPackage ./packages/blood-nvim/package.nix { };
+        blood-vscode = final.callPackage ./packages/blood-vscode/package.nix { };
       };
 
       lib = eachSystem (pkgs: {
@@ -89,6 +90,7 @@
           blood-nightly
           tree-sitter-blood
           blood-nvim
+          blood-vscode
           ;
         default = pkgs.blood;
       });
