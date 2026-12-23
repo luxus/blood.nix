@@ -13,6 +13,16 @@ on:
         required: true
 
 jobs:
+  # nixfmt in nixpkgs' style, through treefmt (the flake's formatter).
+  format:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: cachix/install-nix-action@v32
+      - run: nix fmt -- --ci
+
   build:
     strategy:
       fail-fast: false
