@@ -1,11 +1,11 @@
 {
-  "version": "0.0.20",
-  "rev": "aca318dd3399d2e5fd63f1c4ac201eb34419c615",
-  "source": "sha256-RkPexNHGgn8bID0+2mP7otw2nbxBY3uH7w0r8uy3XQQ=",
+  "version": "0.0.21",
+  "rev": "37743b769c9addf5c6ed0357caede6d6e8979992",
+  "source": "sha256-nAwCPF72hfZpBt4WI1nAnGF8cLv1bdAKvuy/AJFdlBw=",
   "hashes": {
-    "aarch64-darwin": "sha256-N9yIOi13pTMVJjMdo6/BDteW66rnOcXWduBWFPPNTZI=",
-    "aarch64-linux": "sha256-CnQ6dSvJV3u4jztKc8oVkCX1OX2JN1TIaK2uwXmbKAw=",
-    "x86_64-linux": "sha256-hMVuuvkEPev7NG7LHhRjv+WPla1TOITysmuJDX19kcc="
+    "aarch64-darwin": "sha256-bpq0juQCu+wtIqxfz0FKsB0v5frsWlLGIE3x0pkkX1o=",
+    "aarch64-linux": "sha256-a2ThYWIYwWDk1CeIz1Wb/4gfRUtFfmDn35b2D/opiHA=",
+    "x86_64-linux": "sha256-0E2lBSYUqDXYiouPjmpJ0aA1G9uNILBCj3HTlyR6tTw="
   },
   "seed": {
     "version": "0.0.19",
