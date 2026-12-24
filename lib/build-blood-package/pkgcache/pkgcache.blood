@@ -80,14 +80,36 @@ pub fn write_cache(entries: Vec<Entry>, out: str) needs { std.sys.Fs } fails { s
     }
 }
 
-/// Copies a directory, keeping each file's permission bits, which are part of the tree's hash.
+/// Copies a package's directory, keeping each file's permission bits, which are part of the
+/// tree's hash. A folder with its own package.blood is another package: the hash leaves it out,
+/// and since 0.0.21 Blood refuses a cached tree that has it.
 priv fn copy_tree(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(to)?
     for item in std.sys.Fs.list(from)? {
         let source = std.path.join(from, item.name)
         let target = std.path.join(to, item.name)
-        if item.kind is .Dir { copy_tree(source, target)? }
-        else { let _ = std.sys.Fs.copy_file_with(source, target, std.sys.CopyOptions {})? }
+        if item.kind is .Dir {
+            let marker = std.path.join(source, "package.blood")
+            let kind: Option<std.sys.FileKind> = try {
+                .Some(std.sys.Fs.lstat(marker)?.kind)
+            } catch {
+                std.sys.IoError { kind: .NotFound, .. } => .None
+                std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }
+            }
+            if !is_package(kind, marker)? { copy_tree(source, target)? }
+        } else {
+            let _ = std.sys.Fs.copy_file_with(source, target, std.sys.CopyOptions {})?
+        }
+    }
+}
+
+/// Whether a folder whose package.blood at `marker` has `kind` (`.None` when there is none) is a
+/// package of its own: as Blood decides, only for a regular file. A link fails, as in Blood.
+pub fn is_package(kind: Option<std.sys.FileKind>, marker: str) -> bool fails { std.sys.IoError } {
+    match kind {
+        .Some(.File) => true,
+        .Some(.Symlink) => fail std.sys.IoError { kind: .Invalid, path: marker.clone() },
+        _ => false,
     }
 }
 

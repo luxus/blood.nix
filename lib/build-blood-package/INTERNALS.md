@@ -64,10 +64,11 @@ BLAKE3 hash when it loads it (`pkg_cached`, `pkg_mount.blood:745-750`).
 The derivation `<pname>-blood-pkgs` runs the helper. `$BLOOD_PKG_CACHE` points to its output, and
 the build itself runs without network. The cache holds:
 
-- `<64 hex>/`: a copy of the package folder, named by the hex digits of `hash`. It is the whole
-  folder, nested packages included, as Blood's fetcher exports it (`fetch.blood:345-385`). The
-  copy keeps permission bits, because the tree hash includes the executable bit
-  (`lock.blood:610-650`).
+- `<64 hex>/`: a copy of the package folder, named by the hex digits of `hash`, without nested
+  packages: folders whose `package.blood` is a regular file. The tree hash leaves them out, and
+  since 0.0.21 Blood refuses a cached tree that has them; a `package.blood` that is a link fails
+  (`pkg_mount.blood:384-400`). The copy keeps permission bits, because the tree hash includes the
+  executable bit (`lock.blood:610-650`).
 - One receipt file per fact that Blood checks before it uses a tree. Blood's fetcher writes them
   after it has checked a tree. Without them an offline load stops with "run blood pkg fetch".
 

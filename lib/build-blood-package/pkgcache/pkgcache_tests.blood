@@ -25,6 +25,10 @@ test "a cache like that of blood pkg fetch" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/src/pkg/csv/data")?
         std.sys.write_text("/src/pkg/csv/data/a.csv", "1,2")?
+        std.sys.Fs.make_dir_all("/src/pkg/csv/inner")?
+        std.sys.write_text("/src/pkg/csv/inner/package.blood", "")?
+        std.sys.Fs.make_dir_all("/src/pkg/csv/notes/package.blood")?
+        std.sys.write_text("/src/pkg/csv/notes/a.txt", "x")?
         write_cache([csv()], "/out")?
         assert sorted_names("/out")? == """
             .git-2aaf04989b87334c7a2287ca376ede61a1cffa39a1c58bcf6b56b02aadb1c6d1
@@ -33,6 +37,10 @@ test "a cache like that of blood pkg fetch" {
             0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203
             """.trim()
         assert std.sys.Fs.read_text("/out/0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203/data/a.csv")? == "1,2"
+        // A nested package is cached under its own hash, not inside this one.
+        assert !std.sys.Fs.exists("/out/0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203/inner")?
+        // A folder named package.blood marks nothing.
+        assert std.sys.Fs.read_text("/out/0ac8ef89790701cb4db8aa0bfdb1261ddef45bae869463f17f31914fa5866203/notes/a.txt")? == "x"
         assert std.sys.Fs.read_text("/out/.ws-3cfb93473afeebf5b9298fc19b1820a68b07b79d7a07cb4fedf1b14db9449854")?
             == "3cfb93473afeebf5b9298fc19b1820a68b07b79d7a07cb4fedf1b14db9449854\npkg/csv\n"
     }
@@ -54,4 +62,12 @@ test "packages of another repository are workspace members only when a sibling d
     assert receipts(a, lock).len() == 1
     assert receipts(b, lock).len() == 2
     assert receipts(root, lock).len() == 1
+}
+
+test "only a regular package.blood marks a package, and a link to one fails" {
+    assert is_package(.Some(.File), "m")?
+    assert !is_package(.None, "m")?
+    assert !is_package(.Some(.Dir), "m")?
+    let failed = try { is_package(.Some(.Symlink), "m")?; false } catch { std.sys.IoError { .. } => true }
+    assert failed
 }
