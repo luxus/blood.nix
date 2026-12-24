@@ -153,6 +153,8 @@
         };
       });
 
-      formatter = eachSystem (pkgs: pkgs.nixfmt-tree);
+      # treefmt takes the folder of its config file, /nix/store, as the root when git does not
+      # answer; flake.nix names the root instead.
+      formatter = eachSystem (pkgs: pkgs.nixfmt-tree.override { settings.tree-root-file = "flake.nix"; });
     };
 }
